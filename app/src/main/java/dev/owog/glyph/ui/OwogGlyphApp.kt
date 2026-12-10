@@ -1,0 +1,1276 @@
+package dev.owog.glyph.ui
+
+import android.app.AppOpsManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Process
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Flip
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.InvertColors
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import dev.owog.glyph.core.GlyphAnimation
+import dev.owog.glyph.core.GlyphCodec
+import dev.owog.glyph.core.GlyphFrame
+import dev.owog.glyph.core.GlyphTrigger
+import dev.owog.glyph.core.MatrixGeometry
+import dev.owog.glyph.core.PixelFont
+import dev.owog.glyph.core.PixelFontSize
+import dev.owog.glyph.data.GlyphRepository
+import dev.owog.glyph.service.GlyphHardwareBridge
+import dev.owog.glyph.service.LiveGlyphMonitorService
+import java.io.File
+import java.util.UUID
+
+private enum class MainTab(val label: String) {
+    STATES("Durumlar"),
+    APPS("Uygulamalar"),
+    EDITOR("Editör"),
+    GALLERY("Galeri"),
+}
+
+@Composable
+fun OwogGlyphApp() {
+    val appState by GlyphRepository.state.collectAsState()
+    var activeTab by remember { mutableStateOf(MainTab.STATES) }
+    var editingAnimation by remember { mutableStateOf<GlyphAnimation?>(null) }
+
+    Scaffold(
+        containerColor = NothingColors.Bg,
+        bottomBar = {
+            NavigationBar(
+                containerColor = NothingColors.Surface,
+                contentColor = NothingColors.TextPrimary,
+            ) {
+                MainTab.entries.forEach { tab ->
+                    val icon = when (tab) {
+                        MainTab.STATES -> Icons.Default.Tune
+                        MainTab.APPS -> Icons.Default.Apps
+                        MainTab.EDITOR -> Icons.Default.Brush
+                        MainTab.GALLERY -> Icons.Default.GridView
+                    }
+                    NavigationBarItem(
+                        selected = activeTab == tab,
+                        onClick = { activeTab = tab },
+                        icon = { Icon(icon, contentDescription = tab.label) },
+                        label = { Text(tab.label, fontSize = 11.sp) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = NothingColors.Red,
+                            selectedTextColor = NothingColors.TextPrimary,
+                            indicatorColor = NothingColors.SurfaceAlt,
+                            unselectedIconColor = NothingColors.TextMuted,
+                            unselectedTextColor = NothingColors.TextMuted,
+                        ),
+                    )
+                }
+            }
+        },
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .background(NothingColors.Bg),
+        ) {
+            when (activeTab) {
+                MainTab.STATES -> StatesScreen(appState = appState)
+                MainTab.APPS -> AppRulesScreen(appState = appState)
+                MainTab.EDITOR -> EditorScreen(
+                    initialAnimation = editingAnimation,
+                    masterBrightness = appState.data.masterBrightnessPercent,
+                    onSaved = {
+                        editingAnimation = null
+                        activeTab = MainTab.GALLERY
+                    },
+                )
+                MainTab.GALLERY -> GalleryScreen(
+                    appState = appState,
+                    onEditAnimation = { anim ->
+                        editingAnimation = anim
+                        activeTab = MainTab.EDITOR
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
+    val context = LocalContext.current
+    var pickerTrigger by remember { mutableStateOf<GlyphTrigger?>(null) }
+
+    val hasUsage = remember(appState) { hasUsageStatsPermission(context) }
+    val hasNotif = remember(appState) { hasNotificationListenerPermission(context) }
+
+    val stateTriggers = listOf(
+        GlyphTrigger.SCREEN_OFF_AOD,
+        GlyphTrigger.SCREEN_ON,
+        GlyphTrigger.CHARGING,
+        GlyphTrigger.MUSIC_PLAYING,
+        GlyphTrigger.DND_NIGHT,
+    )
+
+    val previewAnim = remember(appState) {
+        val screenOnRule = appState.data.rules.firstOrNull {
+            it.trigger == GlyphTrigger.SCREEN_ON && it.enabled
+        }
+        appState.allAnimations.find { it.id == screenOnRule?.animationId }
+            ?: appState.allAnimations.first()
+    }
+
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column {
+                    Text(
+                        text = "OWogGlyph",
+                        color = NothingColors.TextPrimary,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                    Text(
+                        text = "Rootsuz • 25×25 Glyph Matrix Studio",
+                        color = NothingColors.TextMuted,
+                        fontSize = 12.sp,
+                    )
+                }
+                AnimatedGlyphPreview(
+                    animation = previewAnim,
+                    modifier = Modifier.size(64.dp),
+                )
+            }
+        }
+
+        // Control card: Live monitor + Glyph Toys manager + Brightness
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = NothingColors.Surface),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Canlı Durum & Uygulama Modu",
+                                color = NothingColors.TextPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                "Açık uygulamaya, şarja ve müziğe göre arka LED'i otomatik değiştirir",
+                                color = NothingColors.TextMuted,
+                                fontSize = 12.sp,
+                            )
+                        }
+                        Switch(
+                            checked = appState.data.liveMonitorEnabled,
+                            onCheckedChange = { enable ->
+                                if (enable) LiveGlyphMonitorService.start(context)
+                                else LiveGlyphMonitorService.stop(context)
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = NothingColors.Red,
+                            ),
+                        )
+                    }
+
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("LED Parlaklığı", color = NothingColors.TextPrimary, fontSize = 13.sp)
+                            Text(
+                                "%${appState.data.masterBrightnessPercent}",
+                                color = NothingColors.Red,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 13.sp,
+                            )
+                        }
+                        Slider(
+                            value = appState.data.masterBrightnessPercent.toFloat(),
+                            onValueChange = { GlyphRepository.setMasterBrightness(it.toInt()) },
+                            valueRange = 10f..100f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = NothingColors.Red,
+                                activeTrackColor = NothingColors.Red,
+                            ),
+                        )
+                    }
+
+                    Button(
+                        onClick = { openNothingToysManager(context) },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = NothingColors.Red),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Text("Glyph Toys Yöneticisini Aç (AOD & Tuş)", color = Color.White)
+                    }
+                }
+            }
+        }
+
+        // Permissions helper card (rootless!)
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = NothingColors.Surface),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "İsteğe Bağlı İzinler (Root Gerekmez)",
+                        color = NothingColors.TextPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                if (hasUsage) "Kullanım: Açık" else "Kullanım İzni Ver",
+                                fontSize = 11.sp,
+                                color = if (hasUsage) Color(0xFF4ADE80) else NothingColors.TextPrimary,
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                if (hasNotif) "Bildirim: Açık" else "Bildirim İzni Ver",
+                                fontSize = 11.sp,
+                                color = if (hasNotif) Color(0xFF4ADE80) else NothingColors.TextPrimary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Text(
+                "DURUMA GÖRE PİKSEL KURALLARI",
+                color = NothingColors.TextMuted,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+
+        items(stateTriggers) { trigger ->
+            val rule = appState.data.rules.firstOrNull {
+                it.trigger == trigger && it.targetPackage == null
+            }
+            val anim = appState.allAnimations.find { it.id == rule?.animationId }
+            Card(
+                colors = CardDefaults.cardColors(containerColor = NothingColors.Surface),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.clickable { pickerTrigger = trigger },
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (anim != null) {
+                        AnimatedGlyphPreview(animation = anim, modifier = Modifier.size(46.dp))
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(NothingColors.SurfaceAlt),
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(trigger.displayTitleTr, color = NothingColors.TextPrimary, fontWeight = FontWeight.Medium)
+                        Text(
+                            anim?.name ?: "Seçilmedi (dokunup seç)",
+                            color = NothingColors.Red,
+                            fontSize = 12.sp,
+                        )
+                        Text(trigger.subtitleTr, color = NothingColors.TextMuted, fontSize = 11.sp)
+                    }
+                    Switch(
+                        checked = rule?.enabled == true,
+                        onCheckedChange = { checked ->
+                            val animId = rule?.animationId ?: appState.allAnimations.first().id
+                            GlyphRepository.upsertStateRule(trigger, animId, checked)
+                        },
+                        colors = SwitchDefaults.colors(checkedTrackColor = NothingColors.Red),
+                    )
+                }
+            }
+        }
+    }
+
+    pickerTrigger?.let { trig ->
+        AnimationPickerDialog(
+            title = "${trig.displayTitleTr} için animasyon seç",
+            animations = appState.allAnimations,
+            onDismiss = { pickerTrigger = null },
+            onSelected = { anim ->
+                GlyphRepository.upsertStateRule(trig, anim.id, enabled = true)
+                pickerTrigger = null
+            },
+        )
+    }
+}
+
+@Composable
+private fun AppRulesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
+    val context = LocalContext.current
+    var search by remember { mutableStateOf("") }
+    var selectedTrigger by remember { mutableStateOf(GlyphTrigger.APP_FOREGROUND) }
+    var pickingApp by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    val installedApps = remember {
+        val pm = context.packageManager
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        pm.queryIntentActivities(intent, PackageManager.MATCH_ALL)
+            .mapNotNull { ri ->
+                val pkg = ri.activityInfo?.packageName ?: return@mapNotNull null
+                val label = ri.loadLabel(pm)?.toString() ?: pkg
+                Pair(pkg, label)
+            }
+            .distinctBy { it.first }
+            .sortedBy { it.second.lowercase() }
+    }
+
+    val appRules = appState.data.rules.filter { it.targetPackage != null }
+    val filteredApps = remember(installedApps, search) {
+        if (search.isBlank()) installedApps
+        else installedApps.filter {
+            it.second.contains(search, ignoreCase = true) ||
+                it.first.contains(search, ignoreCase = true)
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            "Uygulama Bazlı Pikseller",
+            color = NothingColors.TextPrimary,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace,
+        )
+        Text(
+            "Seçtiğin uygulama açıkken veya bildirim attığında özel piksel animasyonun yanar.",
+            color = NothingColors.TextMuted,
+            fontSize = 12.sp,
+        )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = selectedTrigger == GlyphTrigger.APP_FOREGROUND,
+                onClick = { selectedTrigger = GlyphTrigger.APP_FOREGROUND },
+                label = { Text("Uygulama Açıkken") },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = NothingColors.Red,
+                    selectedLabelColor = Color.White,
+                ),
+            )
+            FilterChip(
+                selected = selectedTrigger == GlyphTrigger.APP_NOTIFICATION,
+                onClick = { selectedTrigger = GlyphTrigger.APP_NOTIFICATION },
+                label = { Text("Bildirim Gelince") },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = NothingColors.Red,
+                    selectedLabelColor = Color.White,
+                ),
+            )
+        }
+
+        OutlinedTextField(
+            value = search,
+            onValueChange = { search = it },
+            placeholder = { Text("Uygulama ara (Instagram, WhatsApp, Spotify...)", fontSize = 13.sp) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (appRules.isNotEmpty() && search.isBlank()) {
+                item {
+                    Text(
+                        "AKTİF UYGULAMA KURALLARI (${appRules.size})",
+                        color = NothingColors.Red,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
+                items(appRules, key = { it.id }) { rule ->
+                    val anim = appState.allAnimations.find { it.id == rule.animationId }
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = NothingColors.SurfaceAlt),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (anim != null) {
+                                AnimatedGlyphPreview(animation = anim, modifier = Modifier.size(40.dp))
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    rule.targetAppLabel ?: rule.targetPackage.orEmpty(),
+                                    color = NothingColors.TextPrimary,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    "${rule.trigger.displayTitleTr} → ${anim?.name ?: "?"}",
+                                    color = NothingColors.TextMuted,
+                                    fontSize = 11.sp,
+                                )
+                            }
+                            IconButton(onClick = { GlyphRepository.removeRule(rule.id) }) {
+                                Icon(Icons.Default.Delete, contentDescription = "Sil", tint = NothingColors.TextMuted)
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                Text(
+                    "YÜKLÜ UYGULAMALAR (${filteredApps.size})",
+                    color = NothingColors.TextMuted,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+
+            items(filteredApps, key = { it.first }) { (pkg, label) ->
+                val existing = appState.data.rules.firstOrNull {
+                    it.trigger == selectedTrigger && it.targetPackage == pkg
+                }
+                val anim = appState.allAnimations.find { it.id == existing?.animationId }
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = NothingColors.Surface),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.clickable { pickingApp = Pair(pkg, label) },
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(label, color = NothingColors.TextPrimary, fontWeight = FontWeight.Medium)
+                            Text(pkg, color = NothingColors.TextMuted, fontSize = 10.sp)
+                        }
+                        Text(
+                            text = anim?.name ?: "+ Animasyon Ata",
+                            color = if (anim != null) NothingColors.Red else NothingColors.TextMuted,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    pickingApp?.let { (pkg, label) ->
+        AnimationPickerDialog(
+            title = "$label (${selectedTrigger.displayTitleTr})",
+            animations = appState.allAnimations,
+            onDismiss = { pickingApp = null },
+            onSelected = { anim ->
+                GlyphRepository.upsertAppRule(selectedTrigger, pkg, label, anim.id, enabled = true)
+                pickingApp = null
+                Toast.makeText(context, "$label → ${anim.name}", Toast.LENGTH_SHORT).show()
+            },
+        )
+    }
+}
+
+@Composable
+private fun EditorScreen(
+    initialAnimation: GlyphAnimation?,
+    masterBrightness: Int,
+    onSaved: () -> Unit,
+) {
+    val context = LocalContext.current
+    var animId by remember(initialAnimation?.id) {
+        mutableStateOf(
+            if (initialAnimation != null && !initialAnimation.builtIn) initialAnimation.id
+            else "custom_${UUID.randomUUID().toString().take(8)}",
+        )
+    }
+    var name by remember(initialAnimation?.id) {
+        mutableStateOf(
+            when {
+                initialAnimation == null -> "Yeni Piksel"
+                initialAnimation.builtIn -> "${initialAnimation.name} (Kopya)"
+                else -> initialAnimation.name
+            },
+        )
+    }
+    var frames by remember(initialAnimation?.id) {
+        mutableStateOf(
+            initialAnimation?.frames?.ifEmpty { null }
+                ?: listOf(GlyphFrame(MatrixGeometry.emptyPixels(), 200)),
+        )
+    }
+    var selectedFrameIdx by remember(initialAnimation?.id) { mutableIntStateOf(0) }
+    var brushBrightness by remember { mutableIntStateOf(255) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var liveOnHardware by remember { mutableStateOf(false) }
+    var showTextDialog by remember { mutableStateOf(false) }
+
+    val safeIdx = selectedFrameIdx.coerceIn(0, (frames.size - 1).coerceAtLeast(0))
+    val currentFrame = frames[safeIdx]
+
+    val previewBridge = remember { GlyphHardwareBridge(context, GlyphHardwareBridge.Mode.APP_LIVE) }
+    DisposableEffect(liveOnHardware) {
+        if (liveOnHardware) {
+            previewBridge.connect {
+                previewBridge.renderFrame(currentFrame, masterBrightness)
+            }
+        } else {
+            previewBridge.disconnect()
+        }
+        onDispose { previewBridge.disconnect() }
+    }
+
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    val bmp = BitmapFactory.decodeStream(stream)
+                    if (bmp != null) {
+                        val importedFrame = GlyphRepository.bitmapToGlyphFrame(bmp, currentFrame.durationMs)
+                        val updated = frames.toMutableList()
+                        updated[safeIdx] = importedFrame
+                        frames = updated
+                        if (liveOnHardware) previewBridge.renderFrame(importedFrame, masterBrightness)
+                        Toast.makeText(context, "Görsel 25×25 piksele dönüştürüldü", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }.onFailure {
+                Toast.makeText(context, "Görsel okunamadı: ${it.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                "25×25 Piksel Editör",
+                color = NothingColors.TextPrimary,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(
+                    selected = liveOnHardware,
+                    onClick = { liveOnHardware = !liveOnHardware },
+                    label = { Text(if (liveOnHardware) "LED Canlı" else "LED Test", fontSize = 11.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = NothingColors.Red,
+                        selectedLabelColor = Color.White,
+                    ),
+                )
+                Button(
+                    onClick = {
+                        val saved = GlyphAnimation(
+                            id = animId,
+                            name = name.ifBlank { "Özel Piksel" },
+                            description = "Editörde oluşturuldu (${frames.size} kare)",
+                            frames = frames,
+                            builtIn = false,
+                        )
+                        GlyphRepository.saveCustomAnimation(saved)
+                        Toast.makeText(context, "Kaydedildi: ${saved.name}", Toast.LENGTH_SHORT).show()
+                        onSaved()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = NothingColors.Red),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Kaydet", fontSize = 12.sp)
+                }
+            }
+        }
+
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text("Animasyon Adı") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        // Main circular 25x25 editor canvas
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (isPlaying) {
+                AnimatedGlyphPreview(
+                    animation = GlyphAnimation(id = animId, name = name, frames = frames),
+                    modifier = Modifier.size(285.dp),
+                    playing = true,
+                )
+            } else {
+                GlyphMatrixCanvas(
+                    frame = currentFrame,
+                    modifier = Modifier.size(285.dp),
+                    interactive = true,
+                    onPaintPixel = { x, y ->
+                        val updatedFrame = currentFrame.withPixel(x, y, brushBrightness)
+                        val updated = frames.toMutableList()
+                        updated[safeIdx] = updatedFrame
+                        frames = updated
+                        if (liveOnHardware) previewBridge.renderFrame(updatedFrame, masterBrightness)
+                    },
+                )
+            }
+        }
+
+        // Brightness brush selector (0 / 75 / 160 / 255)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val tones = listOf(0 to "Silgi", 75 to "Kısık", 160 to "Orta", 255 to "Tam")
+            tones.forEach { (level, label) ->
+                FilterChip(
+                    selected = brushBrightness == level,
+                    onClick = { brushBrightness = level },
+                    label = { Text(label, fontSize = 11.sp) },
+                    modifier = Modifier.weight(1f),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = NothingColors.Red,
+                        selectedLabelColor = Color.White,
+                    ),
+                )
+            }
+        }
+
+        // Drawing tools row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedButton(onClick = { isPlaying = !isPlaying }) {
+                Icon(
+                    if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(if (isPlaying) "Durdur" else "Oynat", fontSize = 12.sp)
+            }
+            OutlinedButton(onClick = { showTextDialog = true }) {
+                Icon(Icons.Default.TextFields, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Mini Yazı", fontSize = 12.sp)
+            }
+            OutlinedButton(onClick = { imagePicker.launch("image/*") }) {
+                Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Resimden Al", fontSize = 12.sp)
+            }
+            OutlinedButton(onClick = {
+                val updated = frames.toMutableList()
+                updated[safeIdx] = currentFrame.mirroredHorizontal()
+                frames = updated
+            }) {
+                Icon(Icons.Default.Flip, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Aynala", fontSize = 12.sp)
+            }
+            OutlinedButton(onClick = {
+                val updated = frames.toMutableList()
+                updated[safeIdx] = currentFrame.inverted()
+                frames = updated
+            }) {
+                Icon(Icons.Default.InvertColors, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Tersle", fontSize = 12.sp)
+            }
+            OutlinedButton(onClick = {
+                val updated = frames.toMutableList()
+                updated[safeIdx] = GlyphFrame(MatrixGeometry.emptyPixels(), currentFrame.durationMs)
+                frames = updated
+            }) {
+                Text("Temizle", fontSize = 12.sp)
+            }
+        }
+
+        // Frame timeline card
+        Card(
+            colors = CardDefaults.cardColors(containerColor = NothingColors.Surface),
+            shape = RoundedCornerShape(14.dp),
+        ) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        "Kareler (${safeIdx + 1}/${frames.size}) • ${currentFrame.durationMs} ms",
+                        color = NothingColors.TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Row {
+                        IconButton(onClick = {
+                            val updated = frames.toMutableList()
+                            updated.add(safeIdx + 1, currentFrame.copy())
+                            frames = updated
+                            selectedFrameIdx = safeIdx + 1
+                        }) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = "Kopyala", tint = NothingColors.TextPrimary)
+                        }
+                        IconButton(onClick = {
+                            val updated = frames.toMutableList()
+                            updated.add(safeIdx + 1, GlyphFrame(MatrixGeometry.emptyPixels(), currentFrame.durationMs))
+                            frames = updated
+                            selectedFrameIdx = safeIdx + 1
+                        }) {
+                            Icon(Icons.Default.Add, contentDescription = "Yeni Kare", tint = NothingColors.Red)
+                        }
+                        if (frames.size > 1) {
+                            IconButton(onClick = {
+                                val updated = frames.toMutableList()
+                                updated.removeAt(safeIdx)
+                                frames = updated
+                                selectedFrameIdx = (safeIdx - 1).coerceAtLeast(0)
+                            }) {
+                                Icon(Icons.Default.Delete, contentDescription = "Kare Sil", tint = NothingColors.TextMuted)
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    frames.forEachIndexed { idx, frame ->
+                        Box(
+                            modifier = Modifier
+                                .size(54.dp)
+                                .border(
+                                    width = if (idx == safeIdx) 2.dp else 1.dp,
+                                    color = if (idx == safeIdx) NothingColors.Red else NothingColors.Border,
+                                    shape = CircleShape,
+                                )
+                                .clickable {
+                                    isPlaying = false
+                                    selectedFrameIdx = idx
+                                    if (liveOnHardware) previewBridge.renderFrame(frame, masterBrightness)
+                                },
+                        ) {
+                            GlyphMatrixCanvas(frame = frame, modifier = Modifier.fillMaxSize())
+                        }
+                    }
+                }
+
+                Slider(
+                    value = currentFrame.durationMs.toFloat(),
+                    onValueChange = { ms ->
+                        val updated = frames.toMutableList()
+                        updated[safeIdx] = currentFrame.copy(durationMs = ms.toInt())
+                        frames = updated
+                    },
+                    valueRange = 60f..1500f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = NothingColors.Red,
+                        activeTrackColor = NothingColors.Red,
+                    ),
+                )
+            }
+        }
+    }
+
+    if (showTextDialog) {
+        CompactTextGeneratorDialog(
+            onDismiss = { showTextDialog = false },
+            onGenerated = { generated ->
+                name = generated.name
+                frames = generated.frames
+                selectedFrameIdx = 0
+                showTextDialog = false
+            },
+        )
+    }
+}
+
+@Composable
+private fun CompactTextGeneratorDialog(
+    onDismiss: () -> Unit,
+    onGenerated: (GlyphAnimation) -> Unit,
+) {
+    var text by remember { mutableStateOf("OWOG") }
+    var fontSize by remember { mutableStateOf(PixelFontSize.MICRO_3X5) }
+    var border by remember { mutableStateOf(true) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = NothingColors.Surface,
+        title = { Text("Küçük Piksel Yazı Oluştur", color = NothingColors.TextPrimary) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = { Text("Metin (Türkçe destekli)") },
+                    singleLine = true,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = fontSize == PixelFontSize.MICRO_3X5,
+                        onClick = { fontSize = PixelFontSize.MICRO_3X5 },
+                        label = { Text("Mini 3×5 (Önerilen)") },
+                    )
+                    FilterChip(
+                        selected = fontSize == PixelFontSize.CRISP_5X7,
+                        onClick = { fontSize = PixelFontSize.CRISP_5X7 },
+                        label = { Text("Orta 5×7") },
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(checked = border, onCheckedChange = { border = it })
+                    Spacer(Modifier.width(8.dp))
+                    Text("İnce çerçeve çizgisi", color = NothingColors.TextMuted, fontSize = 13.sp)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val anim = PixelFont.buildTextAnimation(
+                        id = "txt_${UUID.randomUUID().toString().take(8)}",
+                        name = "Yazı: ${text.take(14)}",
+                        text = text,
+                        size = fontSize,
+                        withSubtleBorder = border,
+                    )
+                    onGenerated(anim)
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = NothingColors.Red),
+            ) { Text("Oluştur") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("İptal") }
+        },
+    )
+}
+
+@Composable
+private fun GalleryScreen(
+    appState: dev.owog.glyph.data.GlyphAppState,
+    onEditAnimation: (GlyphAnimation) -> Unit,
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var showPasteImport by remember { mutableStateOf(false) }
+
+    val fileImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            runCatching {
+                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    ?: error("Dosya okunamadı")
+                GlyphRepository.importAnimations(raw).onSuccess { count ->
+                    Toast.makeText(context, "$count animasyon içe aktarıldı!", Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    Toast.makeText(context, "Geçersiz dosya: ${err.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column {
+                    Text(
+                        "Galeri & Paylaşım",
+                        color = NothingColors.TextPrimary,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                    Text(
+                        "${appState.allAnimations.size} animasyon • .owogglyph.json uyumlu",
+                        color = NothingColors.TextMuted,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+        }
+
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { fileImportLauncher.launch("*/*") },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Dosyadan Al", fontSize = 12.sp)
+                }
+                OutlinedButton(
+                    onClick = { showPasteImport = true },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("JSON Yapıştır", fontSize = 12.sp)
+                }
+                OutlinedButton(
+                    onClick = {
+                        val json = GlyphCodec.encodeBundle(appState.allAnimations)
+                        shareJsonFile(context, "owogglyph_paket.owogglyph.json", json)
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Hepsi", fontSize = 12.sp)
+                }
+            }
+        }
+
+        items(appState.allAnimations, key = { it.id }) { anim ->
+            Card(
+                colors = CardDefaults.cardColors(containerColor = NothingColors.Surface),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AnimatedGlyphPreview(animation = anim, modifier = Modifier.size(58.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(anim.name, color = NothingColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "${anim.category} • ${anim.frames.size} kare" + if (anim.builtIn) " • Hazır" else " • Özel",
+                            color = NothingColors.Red,
+                            fontSize = 11.sp,
+                        )
+                        if (anim.description.isNotBlank()) {
+                            Text(
+                                anim.description,
+                                color = NothingColors.TextMuted,
+                                fontSize = 11.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Row {
+                            IconButton(onClick = { onEditAnimation(anim) }) {
+                                Icon(Icons.Default.Brush, contentDescription = "Düzenle", tint = NothingColors.TextPrimary)
+                            }
+                            IconButton(onClick = {
+                                val json = GlyphCodec.encodeAnimation(anim)
+                                val safeName = anim.name.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "glyph" }
+                                shareJsonFile(context, "$safeName.owogglyph.json", json)
+                            }) {
+                                Icon(Icons.Default.Share, contentDescription = "Paylaş", tint = NothingColors.Red)
+                            }
+                            if (!anim.builtIn) {
+                                IconButton(onClick = { GlyphRepository.deleteCustomAnimation(anim.id) }) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Sil", tint = NothingColors.TextMuted)
+                                }
+                            }
+                        }
+                        TextButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(GlyphCodec.encodeAnimation(anim)))
+                                Toast.makeText(context, "JSON panoya kopyalandı", Toast.LENGTH_SHORT).show()
+                            },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        ) {
+                            Text("JSON Kopyala", fontSize = 10.sp, color = NothingColors.TextMuted)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showPasteImport) {
+        var raw by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showPasteImport = false },
+            containerColor = NothingColors.Surface,
+            title = { Text("OWogGlyph JSON İçe Aktar", color = NothingColors.TextPrimary) },
+            text = {
+                OutlinedTextField(
+                    value = raw,
+                    onValueChange = { raw = it },
+                    label = { Text("Paylaşılan JSON metnini yapıştır") },
+                    maxLines = 8,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        GlyphRepository.importAnimations(raw).onSuccess { count ->
+                            Toast.makeText(context, "$count animasyon eklendi!", Toast.LENGTH_SHORT).show()
+                            showPasteImport = false
+                        }.onFailure { err ->
+                            Toast.makeText(context, "Hata: ${err.message}", Toast.LENGTH_LONG).show()
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = NothingColors.Red),
+                ) { Text("İçe Aktar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPasteImport = false }) { Text("İptal") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun AnimationPickerDialog(
+    title: String,
+    animations: List<GlyphAnimation>,
+    onDismiss: () -> Unit,
+    onSelected: (GlyphAnimation) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = NothingColors.Surface,
+        title = { Text(title, color = NothingColors.TextPrimary, fontSize = 16.sp) },
+        text = {
+            LazyColumn(
+                modifier = Modifier.height(340.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(animations, key = { it.id }) { anim ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(NothingColors.SurfaceAlt)
+                            .clickable { onSelected(anim) }
+                            .padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AnimatedGlyphPreview(animation = anim, modifier = Modifier.size(38.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(anim.name, color = NothingColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text("${anim.category} • ${anim.frames.size} kare", color = NothingColors.TextMuted, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Kapat") } },
+    )
+}
+
+private fun shareJsonFile(context: Context, fileName: String, content: String) {
+    runCatching {
+        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val file = File(dir, fileName)
+        file.writeText(content)
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/json"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "OWogGlyph Animasyonu")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(shareIntent, "OWogGlyph Paylaş"))
+    }.onFailure {
+        Toast.makeText(context, "Paylaşım hatası: ${it.message}", Toast.LENGTH_SHORT).show()
+    }
+}
+
+private fun openNothingToysManager(context: Context) {
+    runCatching {
+        val intent = Intent().apply {
+            component = ComponentName(
+                "com.nothing.thirdparty",
+                "com.nothing.thirdparty.matrix.toys.manager.ToysManagerActivity",
+            )
+        }
+        context.startActivity(intent)
+    }.onFailure {
+        Toast.makeText(context, "Ayarlar → Glyph Arayüzü → Glyph Toys'u aç", Toast.LENGTH_LONG).show()
+    }
+}
+
+private fun hasUsageStatsPermission(context: Context): Boolean {
+    return runCatching {
+        val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        val mode = appOps.unsafeCheckOpNoThrow(
+            AppOpsManager.OPSTR_GET_USAGE_STATS,
+            Process.myUid(),
+            context.packageName,
+        )
+        mode == AppOpsManager.MODE_ALLOWED
+    }.getOrDefault(false)
+}
+
+private fun hasNotificationListenerPermission(context: Context): Boolean {
+    return runCatching {
+        val enabled = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
+            ?: return false
+        enabled.contains(context.packageName)
+    }.getOrDefault(false)
+}

@@ -1,0 +1,144 @@
+package dev.owog.glyph.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
+import dev.owog.glyph.core.GlyphAnimation
+import dev.owog.glyph.core.GlyphFrame
+import dev.owog.glyph.core.MatrixGeometry
+import kotlinx.coroutines.delay
+
+object NothingColors {
+    val Bg = Color(0xFF000000)
+    val Surface = Color(0xFF111113)
+    val SurfaceAlt = Color(0xFF1B1B1F)
+    val Border = Color(0xFF2B2B31)
+    val TextPrimary = Color(0xFFF5F5F7)
+    val TextMuted = Color(0xFF9A9AA4)
+    val Red = Color(0xFFD71921)
+    val LedOff = Color(0xFF1E1E22)
+}
+
+/**
+ * Circular 25x25 Glyph Matrix preview & optional interactive touch-drag canvas.
+ */
+@Composable
+fun GlyphMatrixCanvas(
+    frame: GlyphFrame,
+    modifier: Modifier = Modifier,
+    interactive: Boolean = false,
+    onPaintPixel: ((x: Int, y: Int) -> Unit)? = null,
+) {
+    val pixels = remember(frame) { MatrixGeometry.normalizePixels(frame.pixels) }
+
+    Box(
+        modifier = modifier
+            .aspectRatio(1f)
+            .clip(CircleShape)
+            .background(Color(0xFF08080A))
+            .border(1.5.dp, NothingColors.Border, CircleShape),
+    ) {
+        val gestureModifier = if (interactive && onPaintPixel != null) {
+            Modifier
+                .fillMaxSize()
+                .pointerInput(onPaintPixel) {
+                    detectTapGestures { offset ->
+                        val cellW = size.width.toFloat() / MatrixGeometry.SIZE
+                        val cellH = size.height.toFloat() / MatrixGeometry.SIZE
+                        val gx = (offset.x / cellW).toInt()
+                        val gy = (offset.y / cellH).toInt()
+                        if (MatrixGeometry.isInside(gx, gy)) onPaintPixel(gx, gy)
+                    }
+                }
+                .pointerInput(onPaintPixel) {
+                    detectDragGestures { change, _ ->
+                        change.consume()
+                        val cellW = size.width.toFloat() / MatrixGeometry.SIZE
+                        val cellH = size.height.toFloat() / MatrixGeometry.SIZE
+                        val gx = (change.position.x / cellW).toInt()
+                        val gy = (change.position.y / cellH).toInt()
+                        if (MatrixGeometry.isInside(gx, gy)) onPaintPixel(gx, gy)
+                    }
+                }
+        } else {
+            Modifier.fillMaxSize()
+        }
+
+        Canvas(modifier = gestureModifier) {
+            val pad = size.minDimension * 0.04f
+            val usable = size.minDimension - pad * 2f
+            val cell = usable / MatrixGeometry.SIZE
+            val radius = cell * 0.36f
+
+            for (y in 0 until MatrixGeometry.SIZE) {
+                for (x in 0 until MatrixGeometry.SIZE) {
+                    val idx = MatrixGeometry.indexOf(x, y)
+                    if (!MatrixGeometry.circularMask[idx]) continue
+                    val v = pixels[idx]
+                    val cx = pad + (x + 0.5f) * cell
+                    val cy = pad + (y + 0.5f) * cell
+                    val color = if (v <= 0) {
+                        NothingColors.LedOff
+                    } else {
+                        val alpha = (0.22f + 0.78f * (v / 255f)).coerceIn(0f, 1f)
+                        Color.White.copy(alpha = alpha)
+                    }
+                    if (v > 140) {
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.14f * (v / 255f)),
+                            radius = radius * 1.65f,
+                            center = Offset(cx, cy),
+                        )
+                    }
+                    drawCircle(
+                        color = color,
+                        radius = radius,
+                        center = Offset(cx, cy),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Auto-playing thumbnail preview of a [GlyphAnimation]. */
+@Composable
+fun AnimatedGlyphPreview(
+    animation: GlyphAnimation,
+    modifier: Modifier = Modifier,
+    playing: Boolean = true,
+) {
+    var frameIndex by remember(animation.id, animation.frames.size) { mutableIntStateOf(0) }
+
+    LaunchedEffect(animation.id, animation.frames, playing) {
+        if (!playing || animation.frames.size <= 1) return@LaunchedEffect
+        while (true) {
+            val frame = animation.frames[frameIndex % animation.frames.size]
+            delay(frame.durationMs.toLong().coerceAtLeast(60L))
+            frameIndex = (frameIndex + 1) % animation.frames.size
+        }
+    }
+
+    val currentFrame = animation.frames.getOrNull(frameIndex % animation.frames.size.coerceAtLeast(1))
+        ?: GlyphFrame(MatrixGeometry.emptyPixels(), 200)
+
+    GlyphMatrixCanvas(frame = currentFrame, modifier = modifier, interactive = false)
+}
