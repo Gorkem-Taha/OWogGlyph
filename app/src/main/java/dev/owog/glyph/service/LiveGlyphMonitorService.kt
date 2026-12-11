@@ -13,6 +13,8 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import dev.owog.glyph.MainActivity
 import dev.owog.glyph.R
+import dev.owog.glyph.core.DynamicGlyphRenderer
+import dev.owog.glyph.core.PresetAnimations
 import dev.owog.glyph.core.RuleEngine
 import dev.owog.glyph.data.GlyphRepository
 import kotlinx.coroutines.CoroutineScope
@@ -26,10 +28,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Rootless live background service driving Nothing Phone (3)'s Glyph Matrix via
- * [GlyphMatrixManager.setAppMatrixFrame] according to live device states & foreground apps.
- *
- * Battery-conscious: slows polling when screen is off, and yields automatically
- * whenever the user triggers a system Glyph Toy via the physical Glyph Button.
+ * [GlyphMatrixManager.setAppMatrixFrame] according to live device states, calls, typing,
+ * live download progress bars, 5-second notifications, and foreground app rules.
  */
 class LiveGlyphMonitorService : Service() {
 
@@ -39,7 +39,7 @@ class LiveGlyphMonitorService : Service() {
 
     private val stateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            // Wakes immediately on screen/power transitions on next tick
+            // Picked up immediately on next fast tick
         }
     }
 
@@ -86,16 +86,29 @@ class LiveGlyphMonitorService : Service() {
         loopJob?.cancel()
         loopJob = scope.launch {
             var frameIdx = 0
+            var downloadTick = 0
             var lastAnimId: String? = null
             var lastCheckMs = 0L
             var cachedState = DeviceStateReader.readCurrentState(this@LiveGlyphMonitorService)
 
             while (isActive) {
                 val now = System.currentTimeMillis()
-                val pollInterval = if (cachedState.screenOn) 800L else 3000L
+                val pollInterval = if (cachedState.screenOn) 350L else 1200L
                 if (now - lastCheckMs >= pollInterval) {
                     cachedState = DeviceStateReader.readCurrentState(this@LiveGlyphMonitorService)
                     lastCheckMs = now
+                } else {
+                    // Always refresh time-sensitive 5s notification age & live download % immediately
+                    val notif = OwogNotificationListener.lastNotification.value
+                    val dl = OwogNotificationListener.activeDownload.value
+                    val dlActive = dl != null && (now - dl.updatedAtMs) in 0L..15_000L
+                    cachedState = cachedState.copy(
+                        typingActive = cachedState.screenOn && OwogTypingAccessibilityService.isTypingNow(now),
+                        downloading = dlActive,
+                        downloadProgressPercent = if (dlActive) dl?.progressPercent else null,
+                        lastNotificationPackage = notif?.packageName,
+                        lastNotificationAgeMs = if (notif != null) (now - notif.timestampMs).coerceAtLeast(0L) else Long.MAX_VALUE,
+                    )
                 }
 
                 val appState = GlyphRepository.state.value
@@ -107,7 +120,24 @@ class LiveGlyphMonitorService : Service() {
 
                 if (anim == null || anim.frames.isEmpty()) {
                     bridge?.clear()
-                    delay(800)
+                    delay(500)
+                    continue
+                }
+
+                val brightness = if (cachedState.screenOn) {
+                    appState.data.masterBrightnessPercent
+                } else {
+                    (appState.data.masterBrightnessPercent * 0.55f).toInt().coerceIn(15, 70)
+                }
+
+                // Dynamic live download bar + real-time percentage
+                if (anim.id == PresetAnimations.ID_DOWNLOADING && cachedState.downloading) {
+                    val liveFrame = DynamicGlyphRenderer.renderLiveDownloadFrame(
+                        cachedState.downloadProgressPercent,
+                        downloadTick++,
+                    )
+                    bridge?.renderFrame(liveFrame, brightness)
+                    delay(liveFrame.durationMs.toLong())
                     continue
                 }
 
@@ -117,11 +147,6 @@ class LiveGlyphMonitorService : Service() {
                 }
 
                 val frame = anim.frames[frameIdx % anim.frames.size]
-                val brightness = if (cachedState.screenOn) {
-                    appState.data.masterBrightnessPercent
-                } else {
-                    (appState.data.masterBrightnessPercent * 0.55f).toInt().coerceIn(15, 70)
-                }
                 bridge?.renderFrame(frame, brightness)
                 frameIdx = (frameIdx + 1) % anim.frames.size
 
@@ -142,7 +167,7 @@ class LiveGlyphMonitorService : Service() {
             "OWogGlyph Canlı Matrix",
             NotificationManager.IMPORTANCE_MIN,
         ).apply {
-            description = "Durum ve uygulama bazlı Glyph Matrix kontrolü"
+            description = "Durum, arama, yazma, indirme ve uygulama bazlı Glyph Matrix kontrolü"
             setShowBadge(false)
         }
         nm.createNotificationChannel(channel)
@@ -164,7 +189,7 @@ class LiveGlyphMonitorService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_owog)
             .setContentTitle("OWogGlyph Canlı Mod Aktif")
-            .setContentText("Durum ve uygulama kurallarına göre arka LED yönetiliyor")
+            .setContentText("Durum, bildirim ve uygulama kurallarına göre arka LED yönetiliyor")
             .setContentIntent(openIntent)
             .addAction(0, "Durdur", stopIntent)
             .setOngoing(true)

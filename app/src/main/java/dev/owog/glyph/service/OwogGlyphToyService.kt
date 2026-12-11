@@ -17,7 +17,9 @@ import android.os.Messenger
 import android.os.PowerManager
 import com.nothing.ketchum.GlyphToy
 import dev.owog.glyph.core.DeviceState
+import dev.owog.glyph.core.DynamicGlyphRenderer
 import dev.owog.glyph.core.GlyphAnimation
+import dev.owog.glyph.core.PresetAnimations
 import dev.owog.glyph.core.RuleEngine
 import dev.owog.glyph.data.GlyphRepository
 import kotlinx.coroutines.CoroutineScope
@@ -89,7 +91,7 @@ class OwogGlyphToyService : Service() {
         super.onDestroy()
     }
 
-    private fun resolveActiveAnimation(): GlyphAnimation? {
+    private fun resolveActive(deviceState: DeviceState): GlyphAnimation? {
         val appState = GlyphRepository.state.value
         if (manualCycleIndex in appState.allAnimations.indices) {
             return appState.allAnimations[manualCycleIndex]
@@ -98,7 +100,6 @@ class OwogGlyphToyService : Service() {
         if (selectedId != null) {
             appState.allAnimations.find { it.id == selectedId }?.let { return it }
         }
-        val deviceState = DeviceStateReader.readCurrentState(this)
         return RuleEngine.resolveAnimation(deviceState, appState.data.rules, appState.allAnimations)
             ?: appState.allAnimations.firstOrNull()
     }
@@ -108,10 +109,22 @@ class OwogGlyphToyService : Service() {
         playbackJob = scope.launch {
             var frameIndex = 0
             var lastAnimId: String? = null
+            var downloadTick = 0
             while (isActive) {
-                val anim = resolveActiveAnimation()
+                val deviceState = DeviceStateReader.readCurrentState(this@OwogGlyphToyService)
+                val anim = resolveActive(deviceState)
                 if (anim == null || anim.frames.isEmpty()) {
-                    delay(500)
+                    delay(400)
+                    continue
+                }
+                val brightness = GlyphRepository.state.value.data.masterBrightnessPercent
+                if (anim.id == PresetAnimations.ID_DOWNLOADING && deviceState.downloading) {
+                    val liveFrame = DynamicGlyphRenderer.renderLiveDownloadFrame(
+                        deviceState.downloadProgressPercent,
+                        downloadTick++,
+                    )
+                    bridge?.renderFrame(liveFrame, brightness)
+                    delay(liveFrame.durationMs.toLong())
                     continue
                 }
                 if (anim.id != lastAnimId) {
@@ -119,7 +132,6 @@ class OwogGlyphToyService : Service() {
                     frameIndex = 0
                 }
                 val frame = anim.frames[frameIndex % anim.frames.size]
-                val brightness = GlyphRepository.state.value.data.masterBrightnessPercent
                 bridge?.renderFrame(frame, brightness)
                 frameIndex = (frameIndex + 1) % anim.frames.size
                 delay(frame.durationMs.toLong())
@@ -133,15 +145,23 @@ class OwogGlyphToyService : Service() {
         val anim = RuleEngine.resolveAnimation(deviceState, appState.data.rules, appState.allAnimations)
             ?: appState.allAnimations.firstOrNull()
             ?: return
-        val minuteTick = ((System.currentTimeMillis() / 60_000L) % anim.frames.size).toInt()
         val aodBrightness = (appState.data.masterBrightnessPercent * 0.55f).toInt().coerceIn(15, 70)
+        if (anim.id == PresetAnimations.ID_DOWNLOADING && deviceState.downloading) {
+            val frame = DynamicGlyphRenderer.renderLiveDownloadFrame(deviceState.downloadProgressPercent, 0)
+            bridge?.renderFrame(frame, aodBrightness)
+            return
+        }
+        val minuteTick = ((System.currentTimeMillis() / 60_000L) % anim.frames.size).toInt()
         bridge?.renderFrame(anim.frames[minuteTick], aodBrightness)
     }
 }
 
 /** Shared rootless device state reader used by both Toy and Live Monitor services. */
 object DeviceStateReader {
+    private const val DOWNLOAD_STALE_MS = 15_000L
+
     fun readCurrentState(context: Context): DeviceState {
+        val now = System.currentTimeMillis()
         val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
         val screenOn = pm.isInteractive
 
@@ -151,22 +171,34 @@ object DeviceStateReader {
             status == BatteryManager.BATTERY_STATUS_FULL
 
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val musicPlaying = audio.isMusicActive
+        val audioMode = audio.mode
+        val inCall = audioMode == AudioManager.MODE_IN_CALL ||
+            audioMode == AudioManager.MODE_IN_COMMUNICATION
+        val musicPlaying = !inCall && audio.isMusicActive
 
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val dndEnabled = nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL &&
             nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
 
+        val typingActive = screenOn && OwogTypingAccessibilityService.isTypingNow(now)
+
+        val dl = OwogNotificationListener.activeDownload.value
+        val dlValid = dl != null && (now - dl.updatedAtMs) in 0L..DOWNLOAD_STALE_MS
+
         val fgPkg = if (screenOn) detectForegroundPackage(context) else null
         val recentNotif = OwogNotificationListener.lastNotification.value
         val notifAge = if (recentNotif != null) {
-            (System.currentTimeMillis() - recentNotif.timestampMs).coerceAtLeast(0L)
+            (now - recentNotif.timestampMs).coerceAtLeast(0L)
         } else {
             Long.MAX_VALUE
         }
 
         return DeviceState(
             screenOn = screenOn,
+            inCall = inCall,
+            typingActive = typingActive,
+            downloading = dlValid,
+            downloadProgressPercent = if (dlValid) dl?.progressPercent else null,
             charging = charging,
             musicPlaying = musicPlaying,
             dndEnabled = dndEnabled,

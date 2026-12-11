@@ -82,7 +82,7 @@
                 android:value="Drives Nothing Phone Glyph Matrix LEDs based on device states and foreground app rules" />
         </service>
 
-        <!-- Optional Rootless Notification Listener for Per-App Notification Glyphs -->
+        <!-- Optional Rootless Notification Listener for 5s Per-App Notifications & Live Download % -->
         <service
             android:name=".service.OwogNotificationListener"
             android:exported="true"
@@ -91,6 +91,20 @@
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
+        </service>
+
+        <!-- Optional Privacy-First Rootless Typing Detector (never reads text content) -->
+        <service
+            android:name=".service.OwogTypingAccessibilityService"
+            android:exported="true"
+            android:label="@string/typing_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/typing_accessibility_config" />
         </service>
 
         <!-- FileProvider for exporting .owogglyph.json bundles -->

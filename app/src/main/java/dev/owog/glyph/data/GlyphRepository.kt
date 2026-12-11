@@ -20,13 +20,17 @@ import kotlin.math.roundToInt
 
 @Serializable
 data class GlyphStoreData(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = CURRENT_STORE_SCHEMA,
     val masterBrightnessPercent: Int = 80,
     val liveMonitorEnabled: Boolean = false,
     val selectedToyAnimationId: String? = null, // null = automatic rule engine
     val customAnimations: List<GlyphAnimation> = emptyList(),
     val rules: List<GlyphRule> = PresetAnimations.defaultRules(),
-)
+) {
+    companion object {
+        const val CURRENT_STORE_SCHEMA = 2
+    }
+}
 
 data class GlyphAppState(
     val data: GlyphStoreData,
@@ -66,10 +70,32 @@ object GlyphRepository {
         if (!storeFile.exists()) return GlyphStoreData()
         return runCatching {
             val raw = storeFile.readText()
-            GlyphCodec.json.decodeFromString<GlyphStoreData>(raw)
+            val decoded = GlyphCodec.json.decodeFromString<GlyphStoreData>(raw)
+            migrateStoreIfNeeded(decoded)
         }.getOrElse {
             GlyphStoreData()
         }
+    }
+
+    /**
+     * Migrates v1 stores to v2 while preserving custom user animations and adding
+     * new default state/app rules (Awake Eyes, Call, Typing, Download, Social/Bank/Mail).
+     */
+    private fun migrateStoreIfNeeded(data: GlyphStoreData): GlyphStoreData {
+        if (data.schemaVersion >= GlyphStoreData.CURRENT_STORE_SCHEMA) return data
+        val existingIds = data.rules.map { it.id }.toSet()
+        val updatedExisting = data.rules.map { rule ->
+            if (rule.trigger == GlyphTrigger.SCREEN_ON && rule.animationId == PresetAnimations.ID_OWOG_PULSE) {
+                rule.copy(animationId = PresetAnimations.ID_AWAKE_EYES)
+            } else {
+                rule
+            }
+        }
+        val missingDefaults = PresetAnimations.defaultRules().filter { it.id !in existingIds }
+        return data.copy(
+            schemaVersion = GlyphStoreData.CURRENT_STORE_SCHEMA,
+            rules = updatedExisting + missingDefaults,
+        )
     }
 
     @Synchronized

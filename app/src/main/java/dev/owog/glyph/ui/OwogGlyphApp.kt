@@ -186,10 +186,14 @@ private fun StatesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
 
     val hasUsage = remember(appState) { hasUsageStatsPermission(context) }
     val hasNotif = remember(appState) { hasNotificationListenerPermission(context) }
+    val hasTyping = remember(appState) { hasTypingAccessibilityPermission(context) }
 
     val stateTriggers = listOf(
         GlyphTrigger.SCREEN_OFF_AOD,
         GlyphTrigger.SCREEN_ON,
+        GlyphTrigger.IN_CALL,
+        GlyphTrigger.DOWNLOADING,
+        GlyphTrigger.TYPING,
         GlyphTrigger.CHARGING,
         GlyphTrigger.MUSIC_PLAYING,
         GlyphTrigger.DND_NIGHT,
@@ -344,11 +348,26 @@ private fun StatesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
                             modifier = Modifier.weight(1f),
                         ) {
                             Text(
-                                if (hasNotif) "Bildirim: Açık" else "Bildirim İzni Ver",
+                                if (hasNotif) "Bildirim & İndirme: Açık" else "Bildirim & İndirme",
                                 fontSize = 11.sp,
                                 color = if (hasNotif) Color(0xFF4ADE80) else NothingColors.TextPrimary,
                             )
                         }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            if (hasTyping) "Yazma Algılayıcı (Erişilebilirlik): Açık"
+                            else "Yazma Animasyonu İzni Ver (Metin Okumaz)",
+                            fontSize = 11.sp,
+                            color = if (hasTyping) Color(0xFF4ADE80) else NothingColors.TextPrimary,
+                        )
                     }
                 }
             }
@@ -1270,6 +1289,14 @@ private fun hasUsageStatsPermission(context: Context): Boolean {
 private fun hasNotificationListenerPermission(context: Context): Boolean {
     return runCatching {
         val enabled = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
+            ?: return false
+        enabled.contains(context.packageName)
+    }.getOrDefault(false)
+}
+
+private fun hasTypingAccessibilityPermission(context: Context): Boolean {
+    return runCatching {
+        val enabled = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
             ?: return false
         enabled.contains(context.packageName)
     }.getOrDefault(false)

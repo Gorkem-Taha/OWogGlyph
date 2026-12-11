@@ -2,5 +2,7 @@
     <string name="app_name">OWogGlyph</string>
     <string name="toy_name">OWogGlyph</string>
     <string name="toy_summary">Custom pixel art, compact text, state &amp; per-app animations</string>
-    <string name="notif_listener_label">OWogGlyph Bildirim Dinleyici</string>
+    <string name="notif_listener_label">OWogGlyph Bildirim &amp; İndirme Dinleyici</string>
+    <string name="typing_service_label">OWogGlyph Yazma Algılayıcı</string>
+    <string name="typing_service_desc">Yalnızca klavyede yazı yazma hareketini algılayarak Glyph animasyonu oynatır. Yazdığınız metinleri asla okumaz veya kaydetmez.</string>
 </resources>
