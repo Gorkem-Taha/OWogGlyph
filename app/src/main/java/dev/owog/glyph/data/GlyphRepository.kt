@@ -3,6 +3,7 @@ package dev.owog.glyph.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import dev.owog.glyph.core.AudioWaveMode
 import dev.owog.glyph.core.GlyphAnimation
 import dev.owog.glyph.core.GlyphCodec
 import dev.owog.glyph.core.GlyphFrame
@@ -24,11 +25,13 @@ data class GlyphStoreData(
     val masterBrightnessPercent: Int = 80,
     val liveMonitorEnabled: Boolean = false,
     val selectedToyAnimationId: String? = null, // null = automatic rule engine
+    val audioWaveMode: AudioWaveMode = AudioWaveMode.AUTO_SYNC,
+    val audioWaveOnScreenOff: Boolean = true,
     val customAnimations: List<GlyphAnimation> = emptyList(),
     val rules: List<GlyphRule> = PresetAnimations.defaultRules(),
 ) {
     companion object {
-        const val CURRENT_STORE_SCHEMA = 2
+        const val CURRENT_STORE_SCHEMA = 3
     }
 }
 
@@ -78,24 +81,42 @@ object GlyphRepository {
     }
 
     /**
-     * Migrates v1 stores to v2 while preserving custom user animations and adding
-     * new default state/app rules (Awake Eyes, Call, Typing, Download, Social/Bank/Mail).
+     * Migrates v1/v2 stores to v3 while preserving custom user animations, adding
+     * default rules, and upgrading MUSIC_PLAYING priority above APP_FOREGROUND so
+     * live app-logo + audio wave triggers whenever video/music plays in any app.
      */
-    private fun migrateStoreIfNeeded(data: GlyphStoreData): GlyphStoreData {
+    internal fun migrateStoreIfNeeded(data: GlyphStoreData): GlyphStoreData {
         if (data.schemaVersion >= GlyphStoreData.CURRENT_STORE_SCHEMA) return data
-        val existingIds = data.rules.map { it.id }.toSet()
-        val updatedExisting = data.rules.map { rule ->
-            if (rule.trigger == GlyphTrigger.SCREEN_ON && rule.animationId == PresetAnimations.ID_OWOG_PULSE) {
-                rule.copy(animationId = PresetAnimations.ID_AWAKE_EYES)
-            } else {
-                rule
+        var current = data
+        if (current.schemaVersion < 2) {
+            val existingIds = current.rules.map { it.id }.toSet()
+            val updatedExisting = current.rules.map { rule ->
+                if (rule.trigger == GlyphTrigger.SCREEN_ON && rule.animationId == PresetAnimations.ID_OWOG_PULSE) {
+                    rule.copy(animationId = PresetAnimations.ID_AWAKE_EYES)
+                } else {
+                    rule
+                }
             }
+            val missingDefaults = PresetAnimations.defaultRules().filter { it.id !in existingIds }
+            current = current.copy(
+                schemaVersion = 2,
+                rules = updatedExisting + missingDefaults,
+            )
         }
-        val missingDefaults = PresetAnimations.defaultRules().filter { it.id !in existingIds }
-        return data.copy(
-            schemaVersion = GlyphStoreData.CURRENT_STORE_SCHEMA,
-            rules = updatedExisting + missingDefaults,
-        )
+        if (current.schemaVersion < 3) {
+            val upgradedRules = current.rules.map { rule ->
+                if (rule.trigger == GlyphTrigger.MUSIC_PLAYING && rule.targetPackage == null && rule.priority < GlyphTrigger.MUSIC_PLAYING.defaultPriority) {
+                    rule.copy(priority = GlyphTrigger.MUSIC_PLAYING.defaultPriority)
+                } else {
+                    rule
+                }
+            }
+            current = current.copy(
+                schemaVersion = GlyphStoreData.CURRENT_STORE_SCHEMA,
+                rules = upgradedRules,
+            )
+        }
+        return current
     }
 
     @Synchronized
@@ -121,6 +142,14 @@ object GlyphRepository {
 
     fun setSelectedToyAnimation(animationId: String?) = update {
         it.copy(selectedToyAnimationId = animationId)
+    }
+
+    fun setAudioWaveMode(mode: AudioWaveMode) = update {
+        it.copy(audioWaveMode = mode)
+    }
+
+    fun setAudioWaveOnScreenOff(enabled: Boolean) = update {
+        it.copy(audioWaveOnScreenOff = enabled)
     }
 
     fun saveCustomAnimation(animation: GlyphAnimation) = update { current ->

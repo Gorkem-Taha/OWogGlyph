@@ -1,6 +1,22 @@
 package dev.owog.glyph.core
 
 import kotlinx.serialization.Serializable
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+
+@Serializable
+enum class AudioWaveMode(val displayTitleTr: String, val subtitleTr: String) {
+    AUTO_SYNC(
+        "Gerçek Ses Senkronu",
+        "Ses şiddetine göre canlı dalga (Mikrofon izni gerekir; yoksa ritmik moda geçer)",
+    ),
+    SYNTHETIC(
+        "İzinsiz Ritmik Dalga",
+        "Mikrofon izni ve yeşil nokta olmadan ses düzeyine duyarlı akıcı dalga",
+    ),
+}
 
 @Serializable
 enum class GlyphTrigger(val displayTitleTr: String, val subtitleTr: String, val defaultPriority: Int) {
@@ -8,9 +24,9 @@ enum class GlyphTrigger(val displayTitleTr: String, val subtitleTr: String, val 
     APP_NOTIFICATION("Uygulama Bildirimi (5 sn)", "Seçili uygulamadan bildirim geldiğinde 5 sn yanar", 110),
     DOWNLOADING("İndirme Yapılıyor (% Bar)", "Dosya/uygulama indirirken canlı yüzde ve dolum barı", 95),
     TYPING("Yazı Yazıyor", "Klavyede yazı yazarken (isteğe bağlı erişilebilirlik)", 90),
+    MUSIC_PLAYING("Müzik / Ses Çalıyor", "Ortada ses gelen uygulamanın logosu, kenarlarda canlı dalga", 85),
     APP_FOREGROUND("Açık Uygulama", "Seçili uygulama ekranda açıkken", 80),
     CHARGING("Şarj Oluyor", "Telefon şarja takılıyken", 60),
-    MUSIC_PLAYING("Müzik Çalıyor", "Herhangi bir uygulamadan ses/müzik çalarken", 50),
     DND_NIGHT("Gece / Rahatsız Etme", "Rahatsız Etme modu açıkken", 40),
     SCREEN_OFF_AOD("Ekran Kapalı (AOD)", "Telefon kilitliyken / kapalıyken", 20),
     SCREEN_ON("Ekran Açık (Boşta)", "Diğer kurallar eşleşmezse ekran açıkken", 10),
@@ -35,7 +51,11 @@ data class DeviceState(
     /** 0..100 for determinate progress, -1 for indeterminate, null if not downloading. */
     val downloadProgressPercent: Int? = null,
     val charging: Boolean = false,
+    /** Current battery level 0..100 when available. */
+    val batteryPercent: Int? = null,
     val musicPlaying: Boolean = false,
+    val activeMediaPackage: String? = null,
+    val mediaVolumeFraction: Float = 0.7f,
     val dndEnabled: Boolean = false,
     val foregroundPackage: String? = null,
     val lastNotificationPackage: String? = null,
@@ -157,5 +177,102 @@ object DynamicGlyphRenderer {
                 }
             }
         }.buildFrame(180)
+    }
+
+    /**
+     * Live charging animation synchronized with the real battery percentage (0..100):
+     * - Outer circular arc fills clockwise according to battery %
+     * - Crisp 3x5 real percentage text at top ("74%" / "100")
+     * - Horizontal pixel battery filling in sync with battery % with flowing charge pulse
+     * - Subtle pulsing lightning bolt indicator at bottom
+     */
+    fun renderLiveChargingFrame(batteryPercent: Int?, tick: Int): GlyphFrame {
+        val pct = batteryPercent?.coerceIn(0, 100)
+        val fraction = (pct ?: 50) / 100.0
+        val sweepAngle = fraction * 2.0 * PI
+
+        return CanvasBuilder().apply {
+            // 1) Outer circular progress arc starting at 12 o'clock going clockwise
+            for (y in 0 until MatrixGeometry.SIZE) {
+                for (x in 0 until MatrixGeometry.SIZE) {
+                    if (!MatrixGeometry.isInside(x, y)) continue
+                    val dx = x - 12.0
+                    val dy = y - 12.0
+                    val r = hypot(dx, dy)
+                    if (r !in 11.45..12.55) continue
+
+                    // Angle clockwise from 12 o'clock (0..2*PI)
+                    var a = atan2(dx, -dy)
+                    if (a < 0.0) a += 2.0 * PI
+                    if (a <= sweepAngle + 0.06) {
+                        val isArcTip = kotlin.math.abs(a - sweepAngle) < 0.28 && (pct ?: 0) < 100
+                        val b = when {
+                            isArcTip && tick % 2 == 0 -> 255
+                            isArcTip -> 185
+                            else -> 115
+                        }
+                        blendMax(x, y, b)
+                    } else {
+                        blendMax(x, y, 24)
+                    }
+                }
+            }
+
+            // 2) Crisp 3x5 real battery percentage text at top (y = 5..9)
+            val label = when {
+                pct == null -> "--%"
+                pct >= 100 -> "100"
+                else -> "$pct%"
+            }
+            val labelWidth = PixelFont.measureWidth(label, PixelFontSize.MICRO_3X5)
+            val labelX = (MatrixGeometry.SIZE - labelWidth) / 2
+            PixelFont.drawText(this, label, labelX, 5, PixelFontSize.MICRO_3X5, 255)
+
+            // 3) Horizontal pixel battery body (x = 5..18, y = 12..18) + terminal cap (x = 19, y = 14..16)
+            val frameB = 165
+            for (x in 5..18) {
+                set(x, 12, frameB)
+                set(x, 18, frameB)
+            }
+            for (y in 12..18) {
+                set(5, y, frameB)
+                set(18, y, frameB)
+            }
+            for (y in 14..16) set(19, y, 185)
+
+            // Inner fill area: x = 7..16 (10 columns), y = 14..16 (3 rows)
+            val innerCols = 10
+            val filledCols = if (pct != null) {
+                ((pct / 100.0) * innerCols).roundToInt().coerceIn(0, innerCols)
+            } else {
+                (tick % (innerCols + 1))
+            }
+            val pulseCol = tick % (innerCols + 3)
+
+            for (c in 0 until filledCols) {
+                val x = 7 + c
+                val distToPulse = kotlin.math.abs(c - pulseCol)
+                val colB = when {
+                    pct == 100 -> 225
+                    distToPulse == 0 -> 255
+                    distToPulse == 1 -> 215
+                    else -> 150
+                }
+                for (y in 14..16) set(x, y, colB)
+            }
+
+            // Soft blinking next-charge column when still charging (< 100%)
+            if (pct != null && pct < 100 && filledCols < innerCols) {
+                val blinkB = if (tick % 2 == 0) 145 else 45
+                val nx = 7 + filledCols
+                for (y in 14..16) set(nx, y, blinkB)
+            }
+
+            // 4) Mini pulsing lightning bolt under the battery (y = 20..22)
+            val boltB = if (tick % 2 == 0) 245 else 135
+            set(12, 20, boltB)
+            set(11, 21, boltB); set(12, 21, boltB); set(13, 21, boltB)
+            set(12, 22, boltB)
+        }.buildFrame(220)
     }
 }

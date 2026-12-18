@@ -1,11 +1,14 @@
 package dev.owog.glyph.core
 
+import dev.owog.glyph.data.GlyphRepository
+import dev.owog.glyph.data.GlyphStoreData
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.hypot
 
 class OWogGlyphCoreTest {
 
@@ -16,6 +19,25 @@ class OWogGlyphCoreTest {
         assertFalse(MatrixGeometry.isInside(24, 24))
         assertFalse(MatrixGeometry.isInside(-1, 5))
         assertTrue(MatrixGeometry.activeLedCount in 480..505)
+    }
+
+    @Test
+    fun touchMappingMatchesCanvasPaddingExactly() {
+        val size = 500f
+        val pad = size * MatrixGeometry.CANVAS_PADDING_FRACTION
+        val cell = (size - pad * 2f) / MatrixGeometry.SIZE
+
+        // Exact center maps to (12, 12)
+        assertEquals(Pair(12, 12), MatrixGeometry.mapTouchToCell(size / 2f, size / 2f, size, size))
+        // Exact center of rightmost LED (24, 12) maps to (24, 12) with zero drift
+        val rightEdgeX = pad + 24.5f * cell
+        val midY = pad + 12.5f * cell
+        assertEquals(Pair(24, 12), MatrixGeometry.mapTouchToCell(rightEdgeX, midY, size, size))
+        // Exact center of leftmost LED (0, 12) maps to (0, 12)
+        val leftEdgeX = pad + 0.5f * cell
+        assertEquals(Pair(0, 12), MatrixGeometry.mapTouchToCell(leftEdgeX, midY, size, size))
+        // Top-left corner is outside circular mask -> null
+        assertNull(MatrixGeometry.mapTouchToCell(pad + 0.5f * cell, pad + 0.5f * cell, size, size))
     }
 
     @Test
@@ -206,6 +228,30 @@ class OWogGlyphCoreTest {
     }
 
     @Test
+    fun liveChargingRendererSyncsBatteryPercentAndBar() {
+        val f10 = DynamicGlyphRenderer.renderLiveChargingFrame(10, 0)
+        val f50 = DynamicGlyphRenderer.renderLiveChargingFrame(50, 0)
+        val f100 = DynamicGlyphRenderer.renderLiveChargingFrame(100, 0)
+
+        assertEquals(MatrixGeometry.PIXEL_COUNT, f10.pixels.size)
+        assertEquals(MatrixGeometry.PIXEL_COUNT, f100.pixels.size)
+
+        // Inner battery fill row y=15, x=7..16 (10 columns)
+        fun filledBatteryCols(frame: GlyphFrame): Int =
+            (7..16).count { x -> frame.pixels[MatrixGeometry.indexOf(x, 15)] >= 150 }
+
+        // Percentage text region y=5..9, x=5..19
+        fun textRegionLit(frame: GlyphFrame): Int =
+            (5..19).sumOf { x -> (5..9).count { y -> frame.pixels[MatrixGeometry.indexOf(x, y)] > 200 } }
+
+        assertEquals(1, filledBatteryCols(f10))
+        assertEquals(5, filledBatteryCols(f50))
+        assertEquals(10, filledBatteryCols(f100))
+        assertTrue("Percentage digits must be visible at top", textRegionLit(f50) >= 12)
+        assertTrue("100 text must be visible at top", textRegionLit(f100) >= 12)
+    }
+
+    @Test
     fun all23BuiltInPresetsAreValidAndNonEmpty() {
         val presets = PresetAnimations.all()
         assertEquals(23, presets.size)
@@ -221,5 +267,190 @@ class OWogGlyphCoreTest {
         assertNotNull(presets.find { it.id == PresetAnimations.ID_PHONE_CALL })
         assertNotNull(presets.find { it.id == PresetAnimations.ID_MONEY })
         assertNotNull(presets.find { it.id == PresetAnimations.ID_MAIL })
+    }
+
+    @Test
+    fun typingAnimationHasSmoothMultiFrameThreeDotBubble() {
+        val typing = PresetAnimations.all().first { it.id == PresetAnimations.ID_TYPING }
+        assertTrue("Typing animation should be smooth (>= 12 frames)", typing.frames.size >= 12)
+        // Bubble top edge at y=6 and three symmetric dots inside
+        for (frame in typing.frames) {
+            assertTrue(frame.pixels[MatrixGeometry.indexOf(12, 6)] > 0)
+            val interiorLit = (6..18).sumOf { x ->
+                (9..13).count { y -> frame.pixels[MatrixGeometry.indexOf(x, y)] > 0 }
+            }
+            assertTrue("Three dots should illuminate bubble interior", interiorLit >= 9)
+        }
+    }
+
+    @Test
+    fun musicPlayingBeatsForegroundAppAndWorksWhenScreenOff() {
+        val presets = PresetAnimations.all()
+        val rules = PresetAnimations.defaultRules()
+
+        // YouTube open + audio playing -> Live Audio Wave wins over static YouTube foreground rule
+        assertEquals(
+            PresetAnimations.ID_EQUALIZER,
+            RuleEngine.resolveAnimation(
+                DeviceState(
+                    screenOn = true,
+                    musicPlaying = true,
+                    activeMediaPackage = "com.google.android.youtube",
+                    foregroundPackage = "com.google.android.youtube",
+                ),
+                rules,
+                presets,
+            )?.id,
+        )
+
+        // YouTube open + paused -> falls back to foreground YouTube animation
+        assertEquals(
+            PresetAnimations.ID_YOUTUBE,
+            RuleEngine.resolveAnimation(
+                DeviceState(
+                    screenOn = true,
+                    musicPlaying = false,
+                    foregroundPackage = "com.google.android.youtube",
+                ),
+                rules,
+                presets,
+            )?.id,
+        )
+
+        // Screen off + music playing -> still shows Live Audio Wave
+        assertEquals(
+            PresetAnimations.ID_EQUALIZER,
+            RuleEngine.resolveAnimation(
+                DeviceState(
+                    screenOn = false,
+                    musicPlaying = true,
+                    activeMediaPackage = "com.spotify.music",
+                ),
+                rules,
+                presets,
+            )?.id,
+        )
+
+        // Typing still takes priority over music playing
+        assertEquals(
+            PresetAnimations.ID_TYPING,
+            RuleEngine.resolveAnimation(
+                DeviceState(
+                    screenOn = true,
+                    typingActive = true,
+                    musicPlaying = true,
+                    activeMediaPackage = "com.spotify.music",
+                ),
+                rules,
+                presets,
+            )?.id,
+        )
+    }
+
+    @Test
+    fun audioWaveRendererDrawsAppLogoAndScalesOuterRingWithEnergy() {
+        assertEquals(
+            AudioGlyphRenderer.BuiltInLogo.YOUTUBE,
+            AudioGlyphRenderer.resolveBuiltInLogo("app.revanced.android.youtube"),
+        )
+        assertEquals(
+            AudioGlyphRenderer.BuiltInLogo.SPOTIFY,
+            AudioGlyphRenderer.resolveBuiltInLogo("com.spotify.music"),
+        )
+        assertNull(AudioGlyphRenderer.resolveBuiltInLogo("com.example.unknownplayer"))
+
+        val quietFrame = AudioGlyphRenderer.renderAudioWaveFrame(
+            packageName = "com.google.android.youtube",
+            bands = FloatArray(AudioGlyphRenderer.BAND_COUNT) { 0.05f },
+            tick = 1,
+        )
+        val loudFrame = AudioGlyphRenderer.renderAudioWaveFrame(
+            packageName = "com.google.android.youtube",
+            bands = FloatArray(AudioGlyphRenderer.BAND_COUNT) { 0.95f },
+            tick = 1,
+        )
+
+        fun outerWaveEnergy(frame: GlyphFrame): Int {
+            var sum = 0
+            for (y in 0 until MatrixGeometry.SIZE) {
+                for (x in 0 until MatrixGeometry.SIZE) {
+                    if (hypot(x - 12.0, y - 12.0) >= 8.0) {
+                        sum += frame.pixels[MatrixGeometry.indexOf(x, y)]
+                    }
+                }
+            }
+            return sum
+        }
+
+        fun centerLogoLit(frame: GlyphFrame): Int {
+            var count = 0
+            for (y in 7..17) {
+                for (x in 7..17) {
+                    if (frame.pixels[MatrixGeometry.indexOf(x, y)] > 0) count++
+                }
+            }
+            return count
+        }
+
+        fun outerRimEnergy(frame: GlyphFrame): Int {
+            var sum = 0
+            for (y in 0 until MatrixGeometry.SIZE) {
+                for (x in 0 until MatrixGeometry.SIZE) {
+                    if (hypot(x - 12.0, y - 12.0) >= 11.4) {
+                        sum += frame.pixels[MatrixGeometry.indexOf(x, y)]
+                    }
+                }
+            }
+            return sum
+        }
+
+        fun inwardWaveEnergy(frame: GlyphFrame): Int {
+            var sum = 0
+            for (y in 0 until MatrixGeometry.SIZE) {
+                for (x in 0 until MatrixGeometry.SIZE) {
+                    val r = hypot(x - 12.0, y - 12.0)
+                    if (r in 7.7..10.5) {
+                        sum += frame.pixels[MatrixGeometry.indexOf(x, y)]
+                    }
+                }
+            }
+            return sum
+        }
+
+        assertTrue("Center YouTube logo should be visible", centerLogoLit(quietFrame) >= 18)
+        assertTrue("Quiet wave should anchor on the outermost rim", outerRimEnergy(quietFrame) > 0)
+        assertEquals("Quiet wave should not reach inward zone", 0, inwardWaveEnergy(quietFrame))
+        assertTrue(
+            "Loud audio should grow inward from the outer rim toward the center",
+            inwardWaveEnergy(loudFrame) > 1000 && outerWaveEnergy(loudFrame) > outerWaveEnergy(quietFrame) * 3,
+        )
+
+        // Custom extracted 11x11 icon renders cleanly in center for unknown apps
+        val customCross = IntArray(AudioGlyphRenderer.ICON_SIZE * AudioGlyphRenderer.ICON_SIZE) { idx ->
+            val x = idx % AudioGlyphRenderer.ICON_SIZE
+            val y = idx / AudioGlyphRenderer.ICON_SIZE
+            if (x == 5 || y == 5) 240 else 0
+        }
+        val customFrame = AudioGlyphRenderer.renderAudioWaveFrame(
+            packageName = "com.example.customradio",
+            bands = AudioGlyphRenderer.syntheticBands(4, 0.8f),
+            tick = 4,
+            customIcon11x11 = customCross,
+        )
+        assertTrue(customFrame.pixels[MatrixGeometry.indexOf(12, 12)] > 150)
+    }
+
+    @Test
+    fun storeMigrationV2ToV3UpgradesMusicRulePriority() {
+        val v2Rules = PresetAnimations.defaultRules().map { rule ->
+            if (rule.trigger == GlyphTrigger.MUSIC_PLAYING) rule.copy(priority = 50) else rule
+        }
+        val migrated = GlyphRepository.migrateStoreIfNeeded(
+            GlyphStoreData(schemaVersion = 2, rules = v2Rules),
+        )
+        assertEquals(GlyphStoreData.CURRENT_STORE_SCHEMA, migrated.schemaVersion)
+        val musicRule = migrated.rules.first { it.trigger == GlyphTrigger.MUSIC_PLAYING }
+        assertEquals(GlyphTrigger.MUSIC_PLAYING.defaultPriority, musicRule.priority)
+        assertTrue(musicRule.priority > GlyphTrigger.APP_FOREGROUND.defaultPriority)
     }
 }

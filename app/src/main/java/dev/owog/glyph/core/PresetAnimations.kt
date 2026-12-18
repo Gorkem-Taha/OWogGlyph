@@ -212,47 +212,62 @@ object PresetAnimations {
         )
     }
 
-    /** Animated mini keyboard keys tapping + bouncing "..." typing bubble above. */
+    /**
+     * Clean large rounded speech bubble with 3 smoothly waving & glowing typing dots
+     * tailored for crisp readability on the 25x25 circular LED matrix.
+     */
     private fun typingAnimation(): GlyphAnimation {
-        val pressedKeys = listOf(Pair(7, 15), Pair(12, 17), Pair(16, 15), Pair(10, 15), Pair(14, 17), Pair(8, 17))
-        val frames = pressedKeys.mapIndexed { idx, (kx, ky) ->
+        val totalFrames = 15
+        val dotCentersX = listOf(7, 12, 17)
+        val frames = (0 until totalFrames).map { step ->
+            val phase = step.toDouble() * (2.0 * PI / totalFrames)
             CanvasBuilder().apply {
-                // Speech bubble at top (x=6..18, y=5..11)
-                for (x in 7..17) {
-                    set(x, 5, 160); set(x, 11, 160)
-                }
-                for (y in 6..10) {
-                    set(6, y, 160); set(18, y, 160)
-                }
-                set(9, 12, 140); set(8, 13, 110)
-
-                // 3 bouncing typing dots inside bubble
-                for (d in 0..2) {
-                    val bounce = if (idx % 3 == d) -1 else 0
-                    val b = if (idx % 3 == d) 255 else 130
-                    rect(8 + d * 4, 8 + bounce, 2, 2, b)
-                }
-
-                // Mini keyboard deck at bottom
+                val frameB = 135
+                // Clean rounded speech bubble body (x=3..21, y=6..16)
                 for (x in 5..19) {
-                    set(x, 14, 85); set(x, 19, 85)
+                    set(x, 6, frameB)
+                    if (x !in 6..8) set(x, 16, frameB)
                 }
-                for (rowY in listOf(15, 17)) {
-                    for (x in 6..18 step 2) {
-                        set(x, rowY, 120)
+                for (y in 8..14) {
+                    set(3, y, frameB)
+                    set(21, y, frameB)
+                }
+                // Rounded corners
+                set(4, 7, frameB); set(20, 7, frameB)
+                set(4, 15, frameB); set(20, 15, frameB)
+
+                // Speech bubble tail (bottom-left)
+                set(6, 17, frameB); set(5, 18, frameB); set(5, 19, 110)
+                set(6, 19, 110); set(7, 18, frameB); set(8, 17, frameB)
+
+                // 3 perfectly symmetric circular-ish dots (centers x=7, 12, 17 inside x=3..21)
+                dotCentersX.forEachIndexed { idx, cx ->
+                    val wave = sin(phase - idx * 1.15)
+                    val lift = ((wave + 1.0) * 0.5) // 0.0..1.0
+                    val cy = (12.0 - lift * 2.1).roundToInt() // oscillates smoothly y=12..10
+                    val coreB = (115 + lift * 140.0).roundToInt().coerceIn(100, 255)
+                    val ringB = (coreB * (0.48 + lift * 0.34)).roundToInt().coerceIn(45, 225)
+                    val cornerB = if (lift > 0.55) (coreB * 0.32).roundToInt() else 0
+
+                    // Center bright pixel + 4 cardinal neighbors = crisp round LED dot
+                    set(cx, cy, coreB)
+                    blendMax(cx - 1, cy, ringB)
+                    blendMax(cx + 1, cy, ringB)
+                    blendMax(cx, cy - 1, ringB)
+                    blendMax(cx, cy + 1, ringB)
+                    if (cornerB > 0) {
+                        blendMax(cx - 1, cy - 1, cornerB)
+                        blendMax(cx + 1, cy - 1, cornerB)
+                        blendMax(cx - 1, cy + 1, cornerB)
+                        blendMax(cx + 1, cy + 1, cornerB)
                     }
                 }
-                // Spacebar
-                rect(9, 18, 7, 1, 140)
-                // Bright tapped key pop!
-                rect(kx, ky, 2, 1, 255)
-                blendMax(kx, ky - 1, 150)
-            }.buildFrame(150)
+            }.buildFrame(85)
         }
         return GlyphAnimation(
             id = ID_TYPING,
-            name = "Yazı Yazıyor",
-            description = "Klavyede yazarken hareketli '...' balonu ve basılan piksel tuşlar",
+            name = "Yazı Yazıyor (...)",
+            description = "Klavyede yazarken konuşma balonunda yumuşak dalgalanan 3 nokta",
             category = "Yazma",
             frames = frames,
             builtIn = true,
@@ -603,31 +618,14 @@ object PresetAnimations {
     }
 
     private fun plasmaBattery(): GlyphAnimation {
-        val frames = (0..6).map { level ->
-            CanvasBuilder().apply {
-                rect(10, 4, 5, 2, 160)
-                for (x in 7..17) {
-                    set(x, 6, 175); set(x, 20, 175)
-                }
-                for (y in 6..20) {
-                    set(7, y, 175); set(17, y, 175)
-                }
-                val fillRows = (level * 11) / 6
-                for (r in 0 until fillRows) {
-                    val y = 18 - r
-                    val b = if (r == fillRows - 1) 255 else 155
-                    for (x in 9..15) set(x, y, b)
-                }
-                val bolt = if (level % 2 == 0) 255 else 210
-                set(13, 9, bolt); set(12, 10, bolt); set(11, 11, bolt)
-                set(11, 12, bolt); set(12, 12, bolt); set(13, 12, bolt)
-                set(13, 13, bolt); set(12, 14, bolt); set(11, 15, bolt)
-            }.buildFrame(220)
+        val samplePercents = listOf(24, 42, 65, 82, 95, 100)
+        val frames = samplePercents.mapIndexed { idx, pct ->
+            DynamicGlyphRenderer.renderLiveChargingFrame(pct, idx)
         }
         return GlyphAnimation(
             id = ID_PLASMA_BATTERY,
-            name = "Plazma Pil",
-            description = "Şarj olurken dolan piksel batarya ve parlayan şimşek",
+            name = "Canlı Pil (% Şarj)",
+            description = "Şarj olurken gerçek pil yüzdesi ve senkron dolan piksel batarya",
             category = "Şarj",
             frames = frames,
             builtIn = true,
@@ -635,33 +633,19 @@ object PresetAnimations {
     }
 
     private fun equalizerWave(): GlyphAnimation {
-        val patterns = listOf(
-            listOf(4, 9, 13, 7, 12, 8, 5),
-            listOf(7, 12, 8, 14, 9, 5, 8),
-            listOf(10, 6, 11, 10, 6, 13, 6),
-            listOf(6, 13, 14, 6, 11, 9, 10),
-            listOf(9, 8, 6, 12, 14, 7, 4),
-            listOf(5, 11, 9, 8, 7, 11, 9),
-        )
-        val frames = patterns.map { heights ->
-            CanvasBuilder().apply {
-                circleRing(12.0, 12.0, 12.1, 0.5, 45)
-                heights.forEachIndexed { idx, h ->
-                    val baseX = 5 + idx * 2 + (idx / 3)
-                    val bottomY = 19
-                    for (dy in 0 until h) {
-                        val y = bottomY - dy
-                        val bright = if (dy >= h - 2) 255 else (110 + dy * 10).coerceAtMost(215)
-                        set(baseX, y, bright)
-                        if (baseX + 1 < 21) set(baseX + 1, y, (bright * 0.75).roundToInt())
-                    }
-                }
-            }.buildFrame(110)
+        val frames = (0 until 12).map { tick ->
+            val bands = AudioGlyphRenderer.syntheticBands(tick * 2, volumeFraction = 0.85f)
+            AudioGlyphRenderer.renderAudioWaveFrame(
+                packageName = null,
+                bands = bands,
+                tick = tick * 2,
+                durationMs = 95,
+            )
         }
         return GlyphAnimation(
             id = ID_EQUALIZER,
-            name = "Ekolayzer Dalgası",
-            description = "Müzik çalarken ritmik 7 bantlı piksel ekolayzer",
+            name = "Canlı Ses Dalgası",
+            description = "Ortada aktif uygulama logosu, kenarlarda ses şiddetine göre dalga",
             category = "Müzik",
             frames = frames,
             builtIn = true,

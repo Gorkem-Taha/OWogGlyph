@@ -83,6 +83,26 @@ object MatrixGeometry {
     }
 
     fun emptyPixels(): List<Int> = List(PIXEL_COUNT) { 0 }
+
+    const val CANVAS_PADDING_FRACTION = 0.04f
+
+    /**
+     * Maps a touch coordinate inside a square canvas (with [CANVAS_PADDING_FRACTION] padding)
+     * to a valid circular (x, y) LED cell, or null if outside the circular matrix.
+     */
+    fun mapTouchToCell(touchX: Float, touchY: Float, canvasWidth: Float, canvasHeight: Float): Pair<Int, Int>? {
+        val minDim = minOf(canvasWidth, canvasHeight)
+        if (minDim <= 0f) return null
+        val pad = minDim * CANVAS_PADDING_FRACTION
+        val usable = minDim - pad * 2f
+        if (usable <= 0f) return null
+        val cell = usable / SIZE
+        val offsetX = (canvasWidth - minDim) * 0.5f + pad
+        val offsetY = (canvasHeight - minDim) * 0.5f + pad
+        val gx = kotlin.math.floor((touchX - offsetX) / cell).toInt()
+        val gy = kotlin.math.floor((touchY - offsetY) / cell).toInt()
+        return if (isInside(gx, gy)) Pair(gx, gy) else null
+    }
 }
 
 @Serializable

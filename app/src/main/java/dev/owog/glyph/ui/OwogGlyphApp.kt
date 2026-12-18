@@ -1,5 +1,6 @@
 package dev.owog.glyph.ui
 
+import android.Manifest
 import android.app.AppOpsManager
 import android.content.ComponentName
 import android.content.Context
@@ -10,6 +11,10 @@ import android.net.Uri
 import android.os.Process
 import android.provider.Settings
 import android.widget.Toast
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -74,6 +79,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -93,6 +99,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import dev.owog.glyph.core.AudioGlyphRenderer
+import dev.owog.glyph.core.AudioWaveMode
 import dev.owog.glyph.core.GlyphAnimation
 import dev.owog.glyph.core.GlyphCodec
 import dev.owog.glyph.core.GlyphFrame
@@ -102,7 +110,10 @@ import dev.owog.glyph.core.PixelFont
 import dev.owog.glyph.core.PixelFontSize
 import dev.owog.glyph.data.GlyphRepository
 import dev.owog.glyph.service.GlyphHardwareBridge
+import dev.owog.glyph.service.GlyphRuntimeCoordinator
 import dev.owog.glyph.service.LiveGlyphMonitorService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 
@@ -182,11 +193,62 @@ fun OwogGlyphApp() {
 @Composable
 private fun StatesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var pickerTrigger by remember { mutableStateOf<GlyphTrigger?>(null) }
+    var permRefreshTick by remember { mutableIntStateOf(0) }
 
-    val hasUsage = remember(appState) { hasUsageStatsPermission(context) }
-    val hasNotif = remember(appState) { hasNotificationListenerPermission(context) }
-    val hasTyping = remember(appState) { hasTypingAccessibilityPermission(context) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) permRefreshTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val recordAudioLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        permRefreshTick++
+        if (granted) {
+            GlyphRepository.setAudioWaveMode(AudioWaveMode.AUTO_SYNC)
+            Toast.makeText(context, "Gerçek ses senkronu aktif!", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(
+                context,
+                "Mikrofon izni verilmedi — ritmik dalga yedeği kullanılacak",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+
+    val postNotifLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { _ ->
+        LiveGlyphMonitorService.start(context)
+    }
+
+    val liveRunning by GlyphRuntimeCoordinator.liveServiceRunning.collectAsState()
+    val toyBound by GlyphRuntimeCoordinator.toyServiceBound.collectAsState()
+
+    val hasUsage = remember(appState, permRefreshTick) { hasUsageStatsPermission(context) }
+    val hasNotif = remember(appState, permRefreshTick) { hasNotificationListenerPermission(context) }
+    val hasTyping = remember(appState, permRefreshTick) { hasTypingAccessibilityPermission(context) }
+    val hasAudio = remember(appState, permRefreshTick) { hasRecordAudioPermission(context) }
+
+    val youtubeWavePreview = remember {
+        GlyphAnimation(
+            id = "preview_yt_wave",
+            name = "YouTube Ses Dalgası",
+            frames = (0 until 12).map { tick ->
+                AudioGlyphRenderer.renderAudioWaveFrame(
+                    packageName = "com.google.android.youtube",
+                    bands = AudioGlyphRenderer.syntheticBands(tick * 2, 0.88f),
+                    tick = tick * 2,
+                    durationMs = 95,
+                )
+            },
+        )
+    }
 
     val stateTriggers = listOf(
         GlyphTrigger.SCREEN_OFF_AOD,
@@ -257,16 +319,31 @@ private fun StatesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
-                                "Açık uygulamaya, şarja ve müziğe göre arka LED'i otomatik değiştirir",
-                                color = NothingColors.TextMuted,
+                                if (toyBound) {
+                                    "Glyph Toy aktif — Toy açıkken çakışma önlenir"
+                                } else {
+                                    "Açık uygulamaya, şarja ve müziğe göre arka LED'i otomatik değiştirir"
+                                },
+                                color = if (toyBound) Color(0xFF4ADE80) else NothingColors.TextMuted,
                                 fontSize = 12.sp,
                             )
                         }
                         Switch(
-                            checked = appState.data.liveMonitorEnabled,
+                            checked = liveRunning,
                             onCheckedChange = { enable ->
-                                if (enable) LiveGlyphMonitorService.start(context)
-                                else LiveGlyphMonitorService.stop(context)
+                                if (enable) {
+                                    val hasPostNotif = ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.POST_NOTIFICATIONS,
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    if (hasPostNotif) {
+                                        LiveGlyphMonitorService.start(context)
+                                    } else {
+                                        postNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    }
+                                } else {
+                                    LiveGlyphMonitorService.stop(context)
+                                }
                             },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.White,
@@ -311,6 +388,115 @@ private fun StatesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
             }
         }
 
+        // Audio wave mode selector card (center app logo + live or synthetic wave)
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = NothingColors.Surface),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Ses Dalgası & Uygulama Logosu",
+                                color = NothingColors.TextPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp,
+                            )
+                            Text(
+                                "Ses çalan uygulamanın logosu ortada, kenarlarda dalga (YouTube, Spotify, tüm uygulamalar)",
+                                color = NothingColors.TextMuted,
+                                fontSize = 11.sp,
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        AnimatedGlyphPreview(
+                            animation = youtubeWavePreview,
+                            modifier = Modifier.size(48.dp),
+                        )
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = appState.data.audioWaveMode == AudioWaveMode.AUTO_SYNC,
+                            onClick = {
+                                GlyphRepository.setAudioWaveMode(AudioWaveMode.AUTO_SYNC)
+                                if (!hasAudio) {
+                                    recordAudioLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            },
+                            label = { Text("Gerçek Ses Senkronu", fontSize = 11.sp) },
+                            modifier = Modifier.weight(1f),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = NothingColors.Red,
+                                selectedLabelColor = Color.White,
+                            ),
+                        )
+                        FilterChip(
+                            selected = appState.data.audioWaveMode == AudioWaveMode.SYNTHETIC,
+                            onClick = { GlyphRepository.setAudioWaveMode(AudioWaveMode.SYNTHETIC) },
+                            label = { Text("İzinsiz Ritmik Dalga", fontSize = 11.sp) },
+                            modifier = Modifier.weight(1f),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = NothingColors.Red,
+                                selectedLabelColor = Color.White,
+                            ),
+                        )
+                    }
+
+                    val modeHint = when {
+                        appState.data.audioWaveMode == AudioWaveMode.SYNTHETIC ->
+                            "Mikrofon izni kapalı, yeşil nokta çıkmaz; ses düzeyine duyarlı akıcı kenar dalgası."
+                        hasAudio ->
+                            "Canlı ses şiddeti aktif (ses durunca kapanır, DRM/sessiz akışta ritmik moda düşer)."
+                        else ->
+                            "Gerçek senkron için mikrofon izni gerekli (ortam dinlemez); izin yoksa ritmik dalga çalışır."
+                    }
+                    Text(
+                        text = modeHint,
+                        color = if (appState.data.audioWaveMode == AudioWaveMode.AUTO_SYNC && hasAudio) {
+                            Color(0xFF4ADE80)
+                        } else {
+                            NothingColors.TextMuted
+                        },
+                        fontSize = 11.sp,
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Ekran Kapalıyken de Göster",
+                                color = NothingColors.TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                "Müzik/video arka planda çalarken düşük parlaklık & pil dostu hızla devam eder",
+                                color = NothingColors.TextMuted,
+                                fontSize = 11.sp,
+                            )
+                        }
+                        Switch(
+                            checked = appState.data.audioWaveOnScreenOff,
+                            onCheckedChange = { GlyphRepository.setAudioWaveOnScreenOff(it) },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = NothingColors.Red,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+
         // Permissions helper card (rootless!)
         item {
             Card(
@@ -348,26 +534,39 @@ private fun StatesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
                             modifier = Modifier.weight(1f),
                         ) {
                             Text(
-                                if (hasNotif) "Bildirim & İndirme: Açık" else "Bildirim & İndirme",
+                                if (hasNotif) "Bildirim & Medya: Açık" else "Bildirim & Medya",
                                 fontSize = 11.sp,
                                 color = if (hasNotif) Color(0xFF4ADE80) else NothingColors.TextPrimary,
                             )
                         }
                     }
-                    OutlinedButton(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            if (hasTyping) "Yazma Algılayıcı (Erişilebilirlik): Açık"
-                            else "Yazma Animasyonu İzni Ver (Metin Okumaz)",
-                            fontSize = 11.sp,
-                            color = if (hasTyping) Color(0xFF4ADE80) else NothingColors.TextPrimary,
-                        )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                if (hasTyping) "Yazma: Açık" else "Yazma İzni",
+                                fontSize = 11.sp,
+                                color = if (hasTyping) Color(0xFF4ADE80) else NothingColors.TextPrimary,
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                recordAudioLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                if (hasAudio) "Ses Senkronu: Açık" else "Ses Senkronu İzni",
+                                fontSize = 11.sp,
+                                color = if (hasAudio) Color(0xFF4ADE80) else NothingColors.TextPrimary,
+                            )
+                        }
                     }
                 }
             }
@@ -452,17 +651,23 @@ private fun AppRulesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
     var selectedTrigger by remember { mutableStateOf(GlyphTrigger.APP_FOREGROUND) }
     var pickingApp by remember { mutableStateOf<Pair<String, String>?>(null) }
 
-    val installedApps = remember {
-        val pm = context.packageManager
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        pm.queryIntentActivities(intent, PackageManager.MATCH_ALL)
-            .mapNotNull { ri ->
-                val pkg = ri.activityInfo?.packageName ?: return@mapNotNull null
-                val label = ri.loadLabel(pm)?.toString() ?: pkg
-                Pair(pkg, label)
-            }
-            .distinctBy { it.first }
-            .sortedBy { it.second.lowercase() }
+    var installedApps by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var loadingApps by remember { mutableStateOf(true) }
+
+    LaunchedEffect(Unit) {
+        installedApps = withContext(Dispatchers.IO) {
+            val pm = context.packageManager
+            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            pm.queryIntentActivities(intent, PackageManager.MATCH_ALL)
+                .mapNotNull { ri ->
+                    val pkg = ri.activityInfo?.packageName ?: return@mapNotNull null
+                    val label = ri.loadLabel(pm)?.toString() ?: pkg
+                    Pair(pkg, label)
+                }
+                .distinctBy { it.first }
+                .sortedBy { it.second.lowercase() }
+        }
+        loadingApps = false
     }
 
     val appRules = appState.data.rules.filter { it.targetPackage != null }
@@ -575,7 +780,7 @@ private fun AppRulesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
 
             item {
                 Text(
-                    "YÜKLÜ UYGULAMALAR (${filteredApps.size})",
+                    if (loadingApps) "YÜKLÜ UYGULAMALAR YÜKLENİYOR..." else "YÜKLÜ UYGULAMALAR (${filteredApps.size})",
                     color = NothingColors.TextMuted,
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
@@ -668,6 +873,7 @@ private fun EditorScreen(
 
     val previewBridge = remember { GlyphHardwareBridge(context, GlyphHardwareBridge.Mode.APP_LIVE) }
     DisposableEffect(liveOnHardware) {
+        GlyphRuntimeCoordinator.setEditorLivePreviewActive(liveOnHardware)
         if (liveOnHardware) {
             previewBridge.connect {
                 previewBridge.renderFrame(currentFrame, masterBrightness)
@@ -675,7 +881,10 @@ private fun EditorScreen(
         } else {
             previewBridge.disconnect()
         }
-        onDispose { previewBridge.disconnect() }
+        onDispose {
+            GlyphRuntimeCoordinator.setEditorLivePreviewActive(false)
+            previewBridge.disconnect()
+        }
     }
 
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
@@ -1300,4 +1509,11 @@ private fun hasTypingAccessibilityPermission(context: Context): Boolean {
             ?: return false
         enabled.contains(context.packageName)
     }.getOrDefault(false)
+}
+
+private fun hasRecordAudioPermission(context: Context): Boolean {
+    return ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.RECORD_AUDIO,
+    ) == PackageManager.PERMISSION_GRANTED
 }

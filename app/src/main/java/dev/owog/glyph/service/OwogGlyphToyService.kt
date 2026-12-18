@@ -4,10 +4,14 @@ import android.app.NotificationManager
 import android.app.Service
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
+import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
 import android.os.BatteryManager
 import android.os.Handler
 import android.os.IBinder
@@ -15,33 +19,70 @@ import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import android.os.PowerManager
+import android.util.Log
+import androidx.core.content.ContextCompat
 import com.nothing.ketchum.GlyphToy
+import dev.owog.glyph.core.AudioGlyphRenderer
+import dev.owog.glyph.core.AudioWaveMode
 import dev.owog.glyph.core.DeviceState
 import dev.owog.glyph.core.DynamicGlyphRenderer
 import dev.owog.glyph.core.GlyphAnimation
 import dev.owog.glyph.core.PresetAnimations
 import dev.owog.glyph.core.RuleEngine
 import dev.owog.glyph.data.GlyphRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.roundToInt
 
 /**
  * Official Nothing Glyph Toy & Always-On Display (AOD) Service.
  * - Long-pressing the back Glyph Button cycles through available animations (and back to Auto mode).
  * - In AOD mode (screen off), updates calmly on EVENT_AOD ticks with low battery impact.
+ * - Shares cached state polling and power-event session reclaim so unplugging never freezes frames.
  */
 class OwogGlyphToyService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var bridge: GlyphHardwareBridge? = null
+    private var audioMonitor: AudioSpectrumMonitor? = null
     private var playbackJob: Job? = null
+    private var reclaimJob: Job? = null
     private var manualCycleIndex: Int = -1 // -1 = automatic rule engine
+    private var receiverRegistered = false
+
+    private val forceStateRefresh = AtomicBoolean(true)
+    private val wakeSignal = Channel<Unit>(Channel.CONFLATED)
+
+    private val stateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_POWER_CONNECTED -> {
+                    DeviceStateReader.notifyPowerEvent(connected = true)
+                    triggerImmediateRefresh(reclaimGlyph = true)
+                }
+                Intent.ACTION_POWER_DISCONNECTED -> {
+                    DeviceStateReader.notifyPowerEvent(connected = false)
+                    triggerImmediateRefresh(reclaimGlyph = true)
+                }
+                Intent.ACTION_SCREEN_ON,
+                Intent.ACTION_SCREEN_OFF,
+                Intent.ACTION_BATTERY_CHANGED,
+                -> {
+                    triggerImmediateRefresh(reclaimGlyph = false)
+                }
+            }
+        }
+    }
 
     private val toyHandler = object : Handler(Looper.getMainLooper()) {
         override fun handleMessage(msg: Message) {
@@ -52,7 +93,9 @@ class OwogGlyphToyService : Service() {
                         val anims = GlyphRepository.state.value.allAnimations
                         if (anims.isNotEmpty()) {
                             manualCycleIndex = if (manualCycleIndex + 1 >= anims.size) -1 else manualCycleIndex + 1
-                            startPlaybackLoop()
+                            forceStateRefresh.set(true)
+                            wakeSignal.trySend(Unit)
+                            if (playbackJob?.isActive != true) startPlaybackLoop()
                         }
                     }
                     GlyphToy.EVENT_AOD -> {
@@ -69,6 +112,9 @@ class OwogGlyphToyService : Service() {
 
     override fun onBind(intent: Intent?): IBinder {
         GlyphRepository.init(this)
+        GlyphRuntimeCoordinator.setToyServiceBound(true)
+        registerStateReceiverIfNeeded()
+        audioMonitor = AudioSpectrumMonitor(this)
         val hw = GlyphHardwareBridge(this, GlyphHardwareBridge.Mode.TOY)
         bridge = hw
         hw.connect {
@@ -78,17 +124,72 @@ class OwogGlyphToyService : Service() {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        GlyphRuntimeCoordinator.setToyServiceBound(false)
+        reclaimJob?.cancel()
         playbackJob?.cancel()
+        unregisterStateReceiverIfNeeded()
+        audioMonitor?.stop()
+        audioMonitor = null
         bridge?.disconnect()
         bridge = null
         return false
     }
 
     override fun onDestroy() {
+        GlyphRuntimeCoordinator.setToyServiceBound(false)
+        reclaimJob?.cancel()
         playbackJob?.cancel()
+        unregisterStateReceiverIfNeeded()
+        audioMonitor?.stop()
+        audioMonitor = null
         bridge?.disconnect()
+        wakeSignal.close()
         scope.cancel()
         super.onDestroy()
+    }
+
+    private fun registerStateReceiverIfNeeded() {
+        if (receiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
+            addAction(Intent.ACTION_BATTERY_CHANGED)
+        }
+        runCatching {
+            ContextCompat.registerReceiver(this, stateReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
+            receiverRegistered = true
+        }
+    }
+
+    private fun unregisterStateReceiverIfNeeded() {
+        if (!receiverRegistered) return
+        runCatching { unregisterReceiver(stateReceiver) }
+        receiverRegistered = false
+    }
+
+    private fun triggerImmediateRefresh(reclaimGlyph: Boolean) {
+        forceStateRefresh.set(true)
+        wakeSignal.trySend(Unit)
+        if (reclaimGlyph) {
+            reclaimJob?.cancel()
+            reclaimJob = scope.launch {
+                for (waitMs in listOf(450L, 900L)) {
+                    delay(waitMs)
+                    bridge?.reclaimSession()
+                    forceStateRefresh.set(true)
+                    wakeSignal.trySend(Unit)
+                }
+            }
+        }
+    }
+
+    private suspend fun waitOrWake(delayMs: Long) {
+        if (delayMs <= 0L) return
+        withTimeoutOrNull(delayMs) {
+            wakeSignal.receive()
+        }
     }
 
     private fun resolveActive(deviceState: DeviceState): GlyphAnimation? {
@@ -105,49 +206,178 @@ class OwogGlyphToyService : Service() {
     }
 
     private fun startPlaybackLoop() {
-        playbackJob?.cancel()
+        if (playbackJob?.isActive == true) {
+            forceStateRefresh.set(true)
+            wakeSignal.trySend(Unit)
+            return
+        }
         playbackJob = scope.launch {
             var frameIndex = 0
             var lastAnimId: String? = null
             var downloadTick = 0
+            var chargeTick = 0
+            var audioTick = 0
+            var lastCheckMs = 0L
+            var cachedState = DeviceStateReader.readCurrentState(
+                this@OwogGlyphToyService,
+                allowAudioWhenScreenOff = GlyphRepository.state.value.data.audioWaveOnScreenOff,
+            )
+
             while (isActive) {
-                val deviceState = DeviceStateReader.readCurrentState(this@OwogGlyphToyService)
-                val anim = resolveActive(deviceState)
-                if (anim == null || anim.frames.isEmpty()) {
-                    delay(400)
-                    continue
+                try {
+                    // Yield to interactive Pixel Editor LED test so previews don't fight each other
+                    if (GlyphRuntimeCoordinator.editorLivePreviewActive.value) {
+                        audioMonitor?.stop()
+                        waitOrWake(300L)
+                        continue
+                    }
+
+                    val appData = GlyphRepository.state.value.data
+                    val now = System.currentTimeMillis()
+                    val pollInterval = when {
+                        cachedState.screenOn -> 350L
+                        cachedState.musicPlaying -> 600L
+                        else -> 1200L
+                    }
+                    val forced = forceStateRefresh.getAndSet(false)
+                    if (forced || now - lastCheckMs >= pollInterval) {
+                        cachedState = DeviceStateReader.readCurrentState(
+                            this@OwogGlyphToyService,
+                            allowAudioWhenScreenOff = appData.audioWaveOnScreenOff,
+                        )
+                        lastCheckMs = now
+                    } else {
+                        val notif = OwogNotificationListener.lastNotification.value
+                        val dl = OwogNotificationListener.activeDownload.value
+                        val dlActive = dl != null && (now - dl.updatedAtMs) in 0L..15_000L
+                        cachedState = cachedState.copy(
+                            typingActive = cachedState.screenOn && OwogTypingAccessibilityService.isTypingNow(now),
+                            downloading = dlActive,
+                            downloadProgressPercent = if (dlActive) dl?.progressPercent else null,
+                            lastNotificationPackage = notif?.packageName,
+                            lastNotificationAgeMs = if (notif != null) (now - notif.timestampMs).coerceAtLeast(0L) else Long.MAX_VALUE,
+                        )
+                    }
+
+                    val anim = resolveActive(cachedState)
+                    if (anim == null || anim.frames.isEmpty()) {
+                        audioMonitor?.stop()
+                        waitOrWake(400L)
+                        continue
+                    }
+                    val brightness = if (cachedState.screenOn) {
+                        appData.masterBrightnessPercent
+                    } else {
+                        (appData.masterBrightnessPercent * 0.55f).toInt().coerceIn(15, 70)
+                    }
+
+                    if (anim.id == PresetAnimations.ID_DOWNLOADING && cachedState.downloading) {
+                        audioMonitor?.stop()
+                        val liveFrame = DynamicGlyphRenderer.renderLiveDownloadFrame(
+                            cachedState.downloadProgressPercent,
+                            downloadTick++,
+                        )
+                        bridge?.renderFrame(liveFrame, brightness)
+                        waitOrWake(liveFrame.durationMs.toLong())
+                        continue
+                    }
+
+                    if (anim.id == PresetAnimations.ID_PLASMA_BATTERY && cachedState.charging) {
+                        audioMonitor?.stop()
+                        val liveChargeFrame = DynamicGlyphRenderer.renderLiveChargingFrame(
+                            cachedState.batteryPercent,
+                            chargeTick++,
+                        )
+                        bridge?.renderFrame(liveChargeFrame, brightness)
+                        val delayMs = if (cachedState.screenOn) {
+                            liveChargeFrame.durationMs.toLong()
+                        } else {
+                            liveChargeFrame.durationMs.toLong().coerceAtLeast(350L)
+                        }
+                        waitOrWake(delayMs)
+                        continue
+                    }
+
+                    if (anim.id == PresetAnimations.ID_EQUALIZER && cachedState.musicPlaying) {
+                        val bands = if (appData.audioWaveMode == AudioWaveMode.AUTO_SYNC) {
+                            audioMonitor?.sampleBands()
+                                ?: AudioGlyphRenderer.syntheticBands(audioTick, cachedState.mediaVolumeFraction)
+                        } else {
+                            audioMonitor?.stop()
+                            AudioGlyphRenderer.syntheticBands(audioTick, cachedState.mediaVolumeFraction)
+                        }
+                        val customIcon = AppIconPixelExtractor.getCenterIcon(
+                            this@OwogGlyphToyService,
+                            cachedState.activeMediaPackage,
+                        )
+                        val frameDuration = if (cachedState.screenOn) 70 else 125
+                        val audioFrame = AudioGlyphRenderer.renderAudioWaveFrame(
+                            packageName = cachedState.activeMediaPackage,
+                            bands = bands,
+                            tick = audioTick++,
+                            customIcon11x11 = customIcon,
+                            durationMs = frameDuration,
+                        )
+                        bridge?.renderFrame(audioFrame, brightness)
+                        waitOrWake(frameDuration.toLong())
+                        continue
+                    }
+
+                    audioMonitor?.stop()
+                    if (anim.id != lastAnimId) {
+                        lastAnimId = anim.id
+                        frameIndex = 0
+                    }
+                    val frame = anim.frames[frameIndex % anim.frames.size]
+                    bridge?.renderFrame(frame, brightness)
+                    frameIndex = (frameIndex + 1) % anim.frames.size
+                    val delayMs = if (cachedState.screenOn) {
+                        frame.durationMs.toLong()
+                    } else {
+                        frame.durationMs.toLong().coerceAtLeast(350L)
+                    }
+                    waitOrWake(delayMs)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    Log.w("OWogToyService", "Playback loop recovered from error: ${t.message}")
+                    waitOrWake(350L)
                 }
-                val brightness = GlyphRepository.state.value.data.masterBrightnessPercent
-                if (anim.id == PresetAnimations.ID_DOWNLOADING && deviceState.downloading) {
-                    val liveFrame = DynamicGlyphRenderer.renderLiveDownloadFrame(
-                        deviceState.downloadProgressPercent,
-                        downloadTick++,
-                    )
-                    bridge?.renderFrame(liveFrame, brightness)
-                    delay(liveFrame.durationMs.toLong())
-                    continue
-                }
-                if (anim.id != lastAnimId) {
-                    lastAnimId = anim.id
-                    frameIndex = 0
-                }
-                val frame = anim.frames[frameIndex % anim.frames.size]
-                bridge?.renderFrame(frame, brightness)
-                frameIndex = (frameIndex + 1) % anim.frames.size
-                delay(frame.durationMs.toLong())
             }
         }
     }
 
     private fun renderSingleAodFrame() {
         val appState = GlyphRepository.state.value
-        val deviceState = DeviceStateReader.readCurrentState(this).copy(screenOn = false)
+        val deviceState = DeviceStateReader.readCurrentState(
+            this,
+            allowAudioWhenScreenOff = appState.data.audioWaveOnScreenOff,
+        ).copy(screenOn = false)
         val anim = RuleEngine.resolveAnimation(deviceState, appState.data.rules, appState.allAnimations)
             ?: appState.allAnimations.firstOrNull()
             ?: return
         val aodBrightness = (appState.data.masterBrightnessPercent * 0.55f).toInt().coerceIn(15, 70)
         if (anim.id == PresetAnimations.ID_DOWNLOADING && deviceState.downloading) {
             val frame = DynamicGlyphRenderer.renderLiveDownloadFrame(deviceState.downloadProgressPercent, 0)
+            bridge?.renderFrame(frame, aodBrightness)
+            return
+        }
+        if (anim.id == PresetAnimations.ID_PLASMA_BATTERY && deviceState.charging) {
+            val frame = DynamicGlyphRenderer.renderLiveChargingFrame(deviceState.batteryPercent, 0)
+            bridge?.renderFrame(frame, aodBrightness)
+            return
+        }
+        if (anim.id == PresetAnimations.ID_EQUALIZER && deviceState.musicPlaying) {
+            val minuteTick = ((System.currentTimeMillis() / 60_000L) % 24).toInt()
+            val bands = AudioGlyphRenderer.syntheticBands(minuteTick, deviceState.mediaVolumeFraction)
+            val customIcon = AppIconPixelExtractor.getCenterIcon(this, deviceState.activeMediaPackage)
+            val frame = AudioGlyphRenderer.renderAudioWaveFrame(
+                packageName = deviceState.activeMediaPackage,
+                bands = bands,
+                tick = minuteTick,
+                customIcon11x11 = customIcon,
+                durationMs = 200,
+            )
             bridge?.renderFrame(frame, aodBrightness)
             return
         }
@@ -159,22 +389,103 @@ class OwogGlyphToyService : Service() {
 /** Shared rootless device state reader used by both Toy and Live Monitor services. */
 object DeviceStateReader {
     private const val DOWNLOAD_STALE_MS = 15_000L
+    private const val LAST_MEDIA_STALE_MS = 20_000L
+    private const val POWER_OVERRIDE_MS = 2_500L
+    private const val INITIAL_USAGE_LOOKBACK_MS = 300_000L // 5 min initial lookback
 
-    fun readCurrentState(context: Context): DeviceState {
+    @Volatile
+    private var lastKnownMediaPackage: String? = null
+
+    @Volatile
+    private var lastKnownMediaAtMs: Long = 0L
+
+    @Volatile
+    private var powerEventConnected: Boolean? = null
+
+    @Volatile
+    private var powerEventAtMs: Long = 0L
+
+    @Volatile
+    private var cachedForegroundPackage: String? = null
+
+    @Volatile
+    private var lastUsageQueryMs: Long = 0L
+
+    /**
+     * Records an immediate ACTION_POWER_CONNECTED / ACTION_POWER_DISCONNECTED signal so
+     * charging state flips instantly even if Android's sticky ACTION_BATTERY_CHANGED lags.
+     */
+    fun notifyPowerEvent(connected: Boolean) {
+        powerEventConnected = connected
+        powerEventAtMs = System.currentTimeMillis()
+    }
+
+    fun readCurrentState(context: Context, allowAudioWhenScreenOff: Boolean = true): DeviceState {
         val now = System.currentTimeMillis()
         val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
         val screenOn = pm.isInteractive
 
         val batteryIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        val status = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
-        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
-            status == BatteryManager.BATTERY_STATUS_FULL
+        val plugged = batteryIntent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+        val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+        val batteryPercent = if (level >= 0 && scale > 0) {
+            ((level * 100f) / scale.toFloat()).roundToInt().coerceIn(0, 100)
+        } else {
+            null
+        }
+
+        // Use EXTRA_PLUGGED != 0 (avoids stuck BATTERY_STATUS_FULL after unplugging at 100%)
+        val stickyPlugged = plugged != 0
+        val overrideVal = powerEventConnected
+        val charging = if (overrideVal != null && (now - powerEventAtMs) in 0L..POWER_OVERRIDE_MS) {
+            if (stickyPlugged == overrideVal) {
+                powerEventConnected = null
+            }
+            overrideVal
+        } else {
+            powerEventConnected = null
+            stickyPlugged
+        }
 
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val audioMode = audio.mode
         val inCall = audioMode == AudioManager.MODE_IN_CALL ||
             audioMode == AudioManager.MODE_IN_COMMUNICATION
-        val musicPlaying = !inCall && audio.isMusicActive
+
+        val fgPkg = if (screenOn) {
+            detectForegroundPackage(context, now)
+        } else {
+            // Reset usage delta cursor when screen turns off so wake-up queries cleanly
+            cachedForegroundPackage = null
+            lastUsageQueryMs = 0L
+            null
+        }
+
+        val sessionPkg = detectActiveMediaSessionPackage(context)
+        if (sessionPkg != null) {
+            lastKnownMediaPackage = sessionPkg
+            lastKnownMediaAtMs = now
+        }
+
+        val audioActive = !inCall && (audio.isMusicActive || sessionPkg != null)
+        val musicPlaying = audioActive && (screenOn || allowAudioWhenScreenOff)
+
+        val recentMediaPkg = if (now - lastKnownMediaAtMs in 0L..LAST_MEDIA_STALE_MS) {
+            lastKnownMediaPackage
+        } else {
+            null
+        }
+        val activeMediaPackage = when {
+            !audioActive -> null
+            sessionPkg != null -> sessionPkg
+            fgPkg != null -> fgPkg
+            else -> recentMediaPkg
+        }
+
+        val maxVol = runCatching { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(15)
+        val curVol = runCatching { audio.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(8)
+        val volFraction = if (maxVol > 0) (curVol.toFloat() / maxVol.toFloat()).coerceIn(0f, 1f) else 0.7f
 
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val dndEnabled = nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL &&
@@ -185,7 +496,6 @@ object DeviceStateReader {
         val dl = OwogNotificationListener.activeDownload.value
         val dlValid = dl != null && (now - dl.updatedAtMs) in 0L..DOWNLOAD_STALE_MS
 
-        val fgPkg = if (screenOn) detectForegroundPackage(context) else null
         val recentNotif = OwogNotificationListener.lastNotification.value
         val notifAge = if (recentNotif != null) {
             (now - recentNotif.timestampMs).coerceAtLeast(0L)
@@ -200,7 +510,10 @@ object DeviceStateReader {
             downloading = dlValid,
             downloadProgressPercent = if (dlValid) dl?.progressPercent else null,
             charging = charging,
+            batteryPercent = batteryPercent,
             musicPlaying = musicPlaying,
+            activeMediaPackage = activeMediaPackage,
+            mediaVolumeFraction = volFraction,
             dndEnabled = dndEnabled,
             foregroundPackage = fgPkg,
             lastNotificationPackage = recentNotif?.packageName,
@@ -208,20 +521,49 @@ object DeviceStateReader {
         )
     }
 
-    private fun detectForegroundPackage(context: Context): String? {
+    private fun detectActiveMediaSessionPackage(context: Context): String? {
+        return runCatching {
+            val msm = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
+            val listener = ComponentName(context, OwogNotificationListener::class.java)
+            val controllers = msm.getActiveSessions(listener)
+            val playing = controllers.firstOrNull { ctrl ->
+                val state = ctrl.playbackState?.state
+                state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING
+            }
+            playing?.packageName?.takeIf { it.isNotBlank() && it != context.packageName }
+        }.getOrNull()
+    }
+
+    /**
+     * Tracks foreground app package using incremental UsageEvents windows and remembers
+     * the last resumed app indefinitely while the screen stays on (fixes the 30s drop bug).
+     */
+    @Synchronized
+    private fun detectForegroundPackage(context: Context, now: Long): String? {
         return runCatching {
             val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-            val now = System.currentTimeMillis()
-            val events = usm.queryEvents(now - 30_000L, now)
+            val startMs = if (lastUsageQueryMs > 0L && now > lastUsageQueryMs) {
+                (lastUsageQueryMs - 500L).coerceAtLeast(now - INITIAL_USAGE_LOOKBACK_MS)
+            } else {
+                now - INITIAL_USAGE_LOOKBACK_MS
+            }
+            val events = usm.queryEvents(startMs, now)
             val event = UsageEvents.Event()
-            var lastPkg: String? = null
+            var latestPkg: String? = null
             while (events.hasNextEvent()) {
                 events.getNextEvent(event)
-                if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED) {
-                    lastPkg = event.packageName
+                if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED && !event.packageName.isNullOrBlank()) {
+                    latestPkg = event.packageName
                 }
             }
-            lastPkg
-        }.getOrNull()
+            lastUsageQueryMs = now
+            if (latestPkg != null) {
+                cachedForegroundPackage = latestPkg
+            }
+            cachedForegroundPackage
+        }.getOrElse {
+            cachedForegroundPackage = null
+            null
+        }
     }
 }

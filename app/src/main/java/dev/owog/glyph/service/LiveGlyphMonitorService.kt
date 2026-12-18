@@ -10,42 +10,72 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import dev.owog.glyph.MainActivity
 import dev.owog.glyph.R
+import dev.owog.glyph.core.AudioGlyphRenderer
+import dev.owog.glyph.core.AudioWaveMode
 import dev.owog.glyph.core.DynamicGlyphRenderer
 import dev.owog.glyph.core.PresetAnimations
 import dev.owog.glyph.core.RuleEngine
 import dev.owog.glyph.data.GlyphRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Rootless live background service driving Nothing Phone (3)'s Glyph Matrix via
  * [GlyphMatrixManager.setAppMatrixFrame] according to live device states, calls, typing,
- * live download progress bars, 5-second notifications, and foreground app rules.
+ * live download progress bars, live charging percentage, audio-reactive app logos,
+ * 5-second notifications, and foreground app rules.
  */
 class LiveGlyphMonitorService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var bridge: GlyphHardwareBridge? = null
+    private var audioMonitor: AudioSpectrumMonitor? = null
     private var loopJob: Job? = null
+    private var reclaimJob: Job? = null
+
+    private val forceStateRefresh = AtomicBoolean(true)
+    private val wakeSignal = Channel<Unit>(Channel.CONFLATED)
 
     private val stateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            // Picked up immediately on next fast tick
+            when (intent?.action) {
+                Intent.ACTION_POWER_CONNECTED -> {
+                    DeviceStateReader.notifyPowerEvent(connected = true)
+                    triggerImmediateRefresh(reclaimGlyph = true)
+                }
+                Intent.ACTION_POWER_DISCONNECTED -> {
+                    DeviceStateReader.notifyPowerEvent(connected = false)
+                    triggerImmediateRefresh(reclaimGlyph = true)
+                }
+                Intent.ACTION_SCREEN_ON,
+                Intent.ACTION_SCREEN_OFF,
+                Intent.ACTION_BATTERY_CHANGED,
+                -> {
+                    triggerImmediateRefresh(reclaimGlyph = false)
+                }
+            }
         }
     }
 
     override fun onCreate() {
         super.onCreate()
         GlyphRepository.init(this)
+        GlyphRuntimeCoordinator.setLiveServiceRunning(true)
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, buildNotification())
 
@@ -54,9 +84,11 @@ class LiveGlyphMonitorService : Service() {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_POWER_CONNECTED)
             addAction(Intent.ACTION_POWER_DISCONNECTED)
+            addAction(Intent.ACTION_BATTERY_CHANGED)
         }
-        registerReceiver(stateReceiver, filter)
+        ContextCompat.registerReceiver(this, stateReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
 
+        audioMonitor = AudioSpectrumMonitor(this)
         val hw = GlyphHardwareBridge(this, GlyphHardwareBridge.Mode.APP_LIVE)
         bridge = hw
         hw.connect { startRenderLoop() }
@@ -68,94 +100,206 @@ class LiveGlyphMonitorService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (loopJob == null || loopJob?.isActive != true) {
+            bridge?.connect { startRenderLoop() }
+        }
         return START_STICKY
     }
 
     override fun onDestroy() {
+        GlyphRuntimeCoordinator.setLiveServiceRunning(false)
+        reclaimJob?.cancel()
         loopJob?.cancel()
+        audioMonitor?.stop()
+        audioMonitor = null
         runCatching { unregisterReceiver(stateReceiver) }
         bridge?.disconnect()
         bridge = null
+        wakeSignal.close()
         scope.cancel()
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private fun triggerImmediateRefresh(reclaimGlyph: Boolean) {
+        forceStateRefresh.set(true)
+        wakeSignal.trySend(Unit)
+        if (reclaimGlyph) {
+            // Nothing OS can briefly claim the Glyph Matrix on charger plug/unplug;
+            // reclaim our app session right after the system animation finishes so frames never freeze.
+            reclaimJob?.cancel()
+            reclaimJob = scope.launch {
+                for (waitMs in listOf(450L, 900L)) {
+                    delay(waitMs)
+                    bridge?.reclaimSession()
+                    forceStateRefresh.set(true)
+                    wakeSignal.trySend(Unit)
+                }
+            }
+        }
+    }
+
+    private suspend fun waitOrWake(delayMs: Long) {
+        if (delayMs <= 0L) return
+        withTimeoutOrNull(delayMs) {
+            wakeSignal.receive()
+        }
+    }
+
     private fun startRenderLoop() {
-        loopJob?.cancel()
+        if (loopJob?.isActive == true) {
+            forceStateRefresh.set(true)
+            wakeSignal.trySend(Unit)
+            return
+        }
         loopJob = scope.launch {
             var frameIdx = 0
             var downloadTick = 0
+            var chargeTick = 0
+            var audioTick = 0
             var lastAnimId: String? = null
             var lastCheckMs = 0L
-            var cachedState = DeviceStateReader.readCurrentState(this@LiveGlyphMonitorService)
+            var cachedState = DeviceStateReader.readCurrentState(
+                this@LiveGlyphMonitorService,
+                allowAudioWhenScreenOff = GlyphRepository.state.value.data.audioWaveOnScreenOff,
+            )
 
             while (isActive) {
-                val now = System.currentTimeMillis()
-                val pollInterval = if (cachedState.screenOn) 350L else 1200L
-                if (now - lastCheckMs >= pollInterval) {
-                    cachedState = DeviceStateReader.readCurrentState(this@LiveGlyphMonitorService)
-                    lastCheckMs = now
-                } else {
-                    // Always refresh time-sensitive 5s notification age & live download % immediately
-                    val notif = OwogNotificationListener.lastNotification.value
-                    val dl = OwogNotificationListener.activeDownload.value
-                    val dlActive = dl != null && (now - dl.updatedAtMs) in 0L..15_000L
-                    cachedState = cachedState.copy(
-                        typingActive = cachedState.screenOn && OwogTypingAccessibilityService.isTypingNow(now),
-                        downloading = dlActive,
-                        downloadProgressPercent = if (dlActive) dl?.progressPercent else null,
-                        lastNotificationPackage = notif?.packageName,
-                        lastNotificationAgeMs = if (notif != null) (now - notif.timestampMs).coerceAtLeast(0L) else Long.MAX_VALUE,
+                try {
+                    // Yield to interactive Pixel Editor LED test or active Glyph Toy to avoid conflicts
+                    if (GlyphRuntimeCoordinator.editorLivePreviewActive.value ||
+                        GlyphRuntimeCoordinator.toyServiceBound.value
+                    ) {
+                        audioMonitor?.stop()
+                        waitOrWake(350L)
+                        continue
+                    }
+
+                    val appState = GlyphRepository.state.value
+                    val now = System.currentTimeMillis()
+                    val pollInterval = when {
+                        cachedState.screenOn -> 350L
+                        cachedState.musicPlaying -> 600L
+                        else -> 1200L
+                    }
+                    val forced = forceStateRefresh.getAndSet(false)
+                    if (forced || now - lastCheckMs >= pollInterval) {
+                        cachedState = DeviceStateReader.readCurrentState(
+                            this@LiveGlyphMonitorService,
+                            allowAudioWhenScreenOff = appState.data.audioWaveOnScreenOff,
+                        )
+                        lastCheckMs = now
+                    } else {
+                        // Always refresh time-sensitive 5s notification age & live download % immediately
+                        val notif = OwogNotificationListener.lastNotification.value
+                        val dl = OwogNotificationListener.activeDownload.value
+                        val dlActive = dl != null && (now - dl.updatedAtMs) in 0L..15_000L
+                        cachedState = cachedState.copy(
+                            typingActive = cachedState.screenOn && OwogTypingAccessibilityService.isTypingNow(now),
+                            downloading = dlActive,
+                            downloadProgressPercent = if (dlActive) dl?.progressPercent else null,
+                            lastNotificationPackage = notif?.packageName,
+                            lastNotificationAgeMs = if (notif != null) (now - notif.timestampMs).coerceAtLeast(0L) else Long.MAX_VALUE,
+                        )
+                    }
+
+                    val anim = RuleEngine.resolveAnimation(
+                        state = cachedState,
+                        rules = appState.data.rules,
+                        animations = appState.allAnimations,
                     )
+
+                    if (anim == null || anim.frames.isEmpty()) {
+                        audioMonitor?.stop()
+                        bridge?.clear()
+                        waitOrWake(500L)
+                        continue
+                    }
+
+                    val brightness = if (cachedState.screenOn) {
+                        appState.data.masterBrightnessPercent
+                    } else {
+                        (appState.data.masterBrightnessPercent * 0.55f).toInt().coerceIn(15, 70)
+                    }
+
+                    // Dynamic live download bar + real-time percentage
+                    if (anim.id == PresetAnimations.ID_DOWNLOADING && cachedState.downloading) {
+                        audioMonitor?.stop()
+                        val liveFrame = DynamicGlyphRenderer.renderLiveDownloadFrame(
+                            cachedState.downloadProgressPercent,
+                            downloadTick++,
+                        )
+                        bridge?.renderFrame(liveFrame, brightness)
+                        waitOrWake(liveFrame.durationMs.toLong())
+                        continue
+                    }
+
+                    // Dynamic live charging battery + real-time percentage
+                    if (anim.id == PresetAnimations.ID_PLASMA_BATTERY && cachedState.charging) {
+                        audioMonitor?.stop()
+                        val liveChargeFrame = DynamicGlyphRenderer.renderLiveChargingFrame(
+                            cachedState.batteryPercent,
+                            chargeTick++,
+                        )
+                        bridge?.renderFrame(liveChargeFrame, brightness)
+                        val delayMs = if (cachedState.screenOn) {
+                            liveChargeFrame.durationMs.toLong()
+                        } else {
+                            liveChargeFrame.durationMs.toLong().coerceAtLeast(350L)
+                        }
+                        waitOrWake(delayMs)
+                        continue
+                    }
+
+                    // Dynamic center app logo + outer inward radial audio wave (live Visualizer sync or synthetic)
+                    if (anim.id == PresetAnimations.ID_EQUALIZER && cachedState.musicPlaying) {
+                        val bands = if (appState.data.audioWaveMode == AudioWaveMode.AUTO_SYNC) {
+                            audioMonitor?.sampleBands()
+                                ?: AudioGlyphRenderer.syntheticBands(audioTick, cachedState.mediaVolumeFraction)
+                        } else {
+                            audioMonitor?.stop()
+                            AudioGlyphRenderer.syntheticBands(audioTick, cachedState.mediaVolumeFraction)
+                        }
+                        val customIcon = AppIconPixelExtractor.getCenterIcon(
+                            this@LiveGlyphMonitorService,
+                            cachedState.activeMediaPackage,
+                        )
+                        val frameDuration = if (cachedState.screenOn) 70 else 125
+                        val audioFrame = AudioGlyphRenderer.renderAudioWaveFrame(
+                            packageName = cachedState.activeMediaPackage,
+                            bands = bands,
+                            tick = audioTick++,
+                            customIcon11x11 = customIcon,
+                            durationMs = frameDuration,
+                        )
+                        bridge?.renderFrame(audioFrame, brightness)
+                        waitOrWake(frameDuration.toLong())
+                        continue
+                    }
+
+                    audioMonitor?.stop()
+                    if (anim.id != lastAnimId) {
+                        lastAnimId = anim.id
+                        frameIdx = 0
+                    }
+
+                    val frame = anim.frames[frameIdx % anim.frames.size]
+                    bridge?.renderFrame(frame, brightness)
+                    frameIdx = (frameIdx + 1) % anim.frames.size
+
+                    val delayMs = if (cachedState.screenOn) {
+                        frame.durationMs.toLong()
+                    } else {
+                        frame.durationMs.toLong().coerceAtLeast(350L)
+                    }
+                    waitOrWake(delayMs)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    Log.w(TAG, "Render loop recovered from error: ${t.message}")
+                    waitOrWake(400L)
                 }
-
-                val appState = GlyphRepository.state.value
-                val anim = RuleEngine.resolveAnimation(
-                    state = cachedState,
-                    rules = appState.data.rules,
-                    animations = appState.allAnimations,
-                )
-
-                if (anim == null || anim.frames.isEmpty()) {
-                    bridge?.clear()
-                    delay(500)
-                    continue
-                }
-
-                val brightness = if (cachedState.screenOn) {
-                    appState.data.masterBrightnessPercent
-                } else {
-                    (appState.data.masterBrightnessPercent * 0.55f).toInt().coerceIn(15, 70)
-                }
-
-                // Dynamic live download bar + real-time percentage
-                if (anim.id == PresetAnimations.ID_DOWNLOADING && cachedState.downloading) {
-                    val liveFrame = DynamicGlyphRenderer.renderLiveDownloadFrame(
-                        cachedState.downloadProgressPercent,
-                        downloadTick++,
-                    )
-                    bridge?.renderFrame(liveFrame, brightness)
-                    delay(liveFrame.durationMs.toLong())
-                    continue
-                }
-
-                if (anim.id != lastAnimId) {
-                    lastAnimId = anim.id
-                    frameIdx = 0
-                }
-
-                val frame = anim.frames[frameIdx % anim.frames.size]
-                bridge?.renderFrame(frame, brightness)
-                frameIdx = (frameIdx + 1) % anim.frames.size
-
-                val delayMs = if (cachedState.screenOn) {
-                    frame.durationMs.toLong()
-                } else {
-                    frame.durationMs.toLong().coerceAtLeast(350L)
-                }
-                delay(delayMs)
             }
         }
     }
@@ -167,7 +311,7 @@ class LiveGlyphMonitorService : Service() {
             "OWogGlyph Canlı Matrix",
             NotificationManager.IMPORTANCE_MIN,
         ).apply {
-            description = "Durum, arama, yazma, indirme ve uygulama bazlı Glyph Matrix kontrolü"
+            description = "Durum, arama, yazma, indirme, şarj ve uygulama bazlı Glyph Matrix kontrolü"
             setShowBadge(false)
         }
         nm.createNotificationChannel(channel)
@@ -198,6 +342,7 @@ class LiveGlyphMonitorService : Service() {
     }
 
     companion object {
+        private const val TAG = "OWogLiveService"
         const val CHANNEL_ID = "owogglyph_live_channel"
         const val NOTIFICATION_ID = 4201
         const val ACTION_STOP = "dev.owog.glyph.ACTION_STOP_LIVE"
