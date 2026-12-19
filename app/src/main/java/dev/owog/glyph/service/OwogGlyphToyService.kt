@@ -67,16 +67,21 @@ class OwogGlyphToyService : Service() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 Intent.ACTION_POWER_CONNECTED -> {
+                    Log.i("OWogToyService", "ACTION_POWER_CONNECTED received")
                     DeviceStateReader.notifyPowerEvent(connected = true)
                     triggerImmediateRefresh(reclaimGlyph = true)
                 }
                 Intent.ACTION_POWER_DISCONNECTED -> {
+                    Log.i("OWogToyService", "ACTION_POWER_DISCONNECTED received")
                     DeviceStateReader.notifyPowerEvent(connected = false)
                     triggerImmediateRefresh(reclaimGlyph = true)
                 }
+                Intent.ACTION_BATTERY_CHANGED -> {
+                    DeviceStateReader.notifyBatteryIntent(intent)
+                    triggerImmediateRefresh(reclaimGlyph = false)
+                }
                 Intent.ACTION_SCREEN_ON,
                 Intent.ACTION_SCREEN_OFF,
-                Intent.ACTION_BATTERY_CHANGED,
                 -> {
                     triggerImmediateRefresh(reclaimGlyph = false)
                 }
@@ -111,6 +116,7 @@ class OwogGlyphToyService : Service() {
     private val messenger = Messenger(toyHandler)
 
     override fun onBind(intent: Intent?): IBinder {
+        Log.i("OWogToyService", "onBind")
         GlyphRepository.init(this)
         GlyphRuntimeCoordinator.setToyServiceBound(true)
         registerStateReceiverIfNeeded()
@@ -124,6 +130,7 @@ class OwogGlyphToyService : Service() {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        Log.i("OWogToyService", "onUnbind")
         GlyphRuntimeCoordinator.setToyServiceBound(false)
         reclaimJob?.cancel()
         playbackJob?.cancel()
@@ -225,10 +232,12 @@ class OwogGlyphToyService : Service() {
 
             while (isActive) {
                 try {
-                    // Yield to interactive Pixel Editor LED test so previews don't fight each other
-                    if (GlyphRuntimeCoordinator.editorLivePreviewActive.value) {
+                    // Yield to interactive Pixel Editor LED test or active Live Monitor service
+                    if (GlyphRuntimeCoordinator.editorLivePreviewActive.value ||
+                        GlyphRuntimeCoordinator.liveServiceRunning.value
+                    ) {
                         audioMonitor?.stop()
-                        waitOrWake(300L)
+                        waitOrWake(350L)
                         continue
                     }
 
@@ -260,6 +269,12 @@ class OwogGlyphToyService : Service() {
                     }
 
                     val anim = resolveActive(cachedState)
+                    if (anim?.id != lastAnimId) {
+                        Log.i(
+                            "OWogState",
+                            "TOY anim -> ${anim?.id} (charging=${cachedState.charging}, bat=${cachedState.batteryPercent}%, screen=${cachedState.screenOn}, music=${cachedState.musicPlaying}, fg=${cachedState.foregroundPackage})",
+                        )
+                    }
                     if (anim == null || anim.frames.isEmpty()) {
                         audioMonitor?.stop()
                         waitOrWake(400L)
@@ -272,6 +287,7 @@ class OwogGlyphToyService : Service() {
                     }
 
                     if (anim.id == PresetAnimations.ID_DOWNLOADING && cachedState.downloading) {
+                        lastAnimId = anim.id
                         audioMonitor?.stop()
                         val liveFrame = DynamicGlyphRenderer.renderLiveDownloadFrame(
                             cachedState.downloadProgressPercent,
@@ -283,6 +299,7 @@ class OwogGlyphToyService : Service() {
                     }
 
                     if (anim.id == PresetAnimations.ID_PLASMA_BATTERY && cachedState.charging) {
+                        lastAnimId = anim.id
                         audioMonitor?.stop()
                         val liveChargeFrame = DynamicGlyphRenderer.renderLiveChargingFrame(
                             cachedState.batteryPercent,
@@ -299,6 +316,7 @@ class OwogGlyphToyService : Service() {
                     }
 
                     if (anim.id == PresetAnimations.ID_EQUALIZER && cachedState.musicPlaying) {
+                        lastAnimId = anim.id
                         val bands = if (appData.audioWaveMode == AudioWaveMode.AUTO_SYNC) {
                             audioMonitor?.sampleBands()
                                 ?: AudioGlyphRenderer.syntheticBands(audioTick, cachedState.mediaVolumeFraction)
@@ -406,6 +424,15 @@ object DeviceStateReader {
     private var powerEventAtMs: Long = 0L
 
     @Volatile
+    private var lastBroadcastPlugged: Boolean? = null
+
+    @Volatile
+    private var lastBroadcastBatteryPct: Int? = null
+
+    @Volatile
+    private var lastBroadcastBatteryAtMs: Long = 0L
+
+    @Volatile
     private var cachedForegroundPackage: String? = null
 
     @Volatile
@@ -418,6 +445,24 @@ object DeviceStateReader {
     fun notifyPowerEvent(connected: Boolean) {
         powerEventConnected = connected
         powerEventAtMs = System.currentTimeMillis()
+        lastBroadcastPlugged = connected
+        lastBroadcastBatteryAtMs = powerEventAtMs
+    }
+
+    /** Captures fresh plugged/level values directly from ACTION_BATTERY_CHANGED broadcasts. */
+    fun notifyBatteryIntent(intent: Intent?) {
+        if (intent == null) return
+        val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+        val pct = if (level >= 0 && scale > 0) {
+            ((level * 100f) / scale.toFloat()).roundToInt().coerceIn(0, 100)
+        } else {
+            null
+        }
+        lastBroadcastPlugged = plugged
+        if (pct != null) lastBroadcastBatteryPct = pct
+        lastBroadcastBatteryAtMs = System.currentTimeMillis()
     }
 
     fun readCurrentState(context: Context, allowAudioWhenScreenOff: Boolean = true): DeviceState {
@@ -429,14 +474,21 @@ object DeviceStateReader {
         val plugged = batteryIntent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
         val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
-        val batteryPercent = if (level >= 0 && scale > 0) {
+        val stickyPercent = if (level >= 0 && scale > 0) {
             ((level * 100f) / scale.toFloat()).roundToInt().coerceIn(0, 100)
         } else {
             null
         }
 
-        // Use EXTRA_PLUGGED != 0 (avoids stuck BATTERY_STATUS_FULL after unplugging at 100%)
+        val bm = runCatching { context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager }.getOrNull()
+        val bmCapacity = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 }
+        val batteryPercent = bmCapacity ?: lastBroadcastBatteryPct ?: stickyPercent
+
+        // Prefer live kernel-backed EXTRA_PLUGGED + BatteryManager.isCharging;
+        // honour immediate ACTION_POWER_DISCONNECTED/CONNECTED override while sticky intent catches up.
         val stickyPlugged = plugged != 0
+        val freshBroadcastPlugged = if (now - lastBroadcastBatteryAtMs in 0L..5_000L) lastBroadcastPlugged else null
+        val hwCharging = freshBroadcastPlugged ?: stickyPlugged
         val overrideVal = powerEventConnected
         val charging = if (overrideVal != null && (now - powerEventAtMs) in 0L..POWER_OVERRIDE_MS) {
             if (stickyPlugged == overrideVal) {
@@ -445,7 +497,7 @@ object DeviceStateReader {
             overrideVal
         } else {
             powerEventConnected = null
-            stickyPlugged
+            hwCharging
         }
 
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager

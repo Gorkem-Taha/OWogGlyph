@@ -8,12 +8,188 @@ import com.nothing.ketchum.Glyph
 import com.nothing.ketchum.GlyphMatrixManager
 import dev.owog.glyph.core.GlyphFrame
 import dev.owog.glyph.core.MatrixGeometry
+import java.util.Collections
+import java.util.IdentityHashMap
 
 /**
- * Safe wrapper around Nothing's official [GlyphMatrixManager] supporting both
- * Toy mode ([setMatrixFrame]) and live app-driven mode ([setAppMatrixFrame]),
- * with automatic reconnection and session reclaim after system Glyph takeovers
- * (such as plug/unplug charging animations on Nothing OS).
+ * Process-wide ref-counted session over Nothing's singleton [GlyphMatrixManager].
+ *
+ * CRITICAL: [GlyphMatrixManager.getInstance] returns a single shared instance with one
+ * ServiceConnection for the whole process. If ToyService (e.g., on AOD unbind) or Editor
+ * called `unInit()` directly while LiveGlyphMonitorService was still active, it unbound
+ * the shared ServiceConnection and silently froze all subsequent LED frames!
+ *
+ * This coordinator keeps the underlying connection alive as long as ANY bridge holds it,
+ * and cleanly reconnects if the remote service ever drops.
+ */
+internal object SharedGlyphSession {
+    private const val TAG = "OWogGlyphSession"
+    private const val RECONNECT_COOLDOWN_MS = 1_500L
+
+    private val holders: MutableSet<GlyphHardwareBridge> =
+        Collections.newSetFromMap(IdentityHashMap())
+
+    @Volatile
+    private var manager: GlyphMatrixManager? = null
+
+    @Volatile
+    private var connected = false
+
+    @Volatile
+    private var connecting = false
+
+    @Volatile
+    private var lastReconnectAttemptMs = 0L
+
+    @Synchronized
+    fun acquire(context: Context, holder: GlyphHardwareBridge, onConnected: (() -> Unit)?) {
+        val appCtx = context.applicationContext
+        holders.add(holder)
+        if (connected && manager != null) {
+            onConnected?.invoke()
+            return
+        }
+        if (connecting) return
+        initInternal(appCtx)
+    }
+
+    @Synchronized
+    fun release(holder: GlyphHardwareBridge, mode: GlyphHardwareBridge.Mode) {
+        holders.remove(holder)
+        val gm = manager
+        // Only clear hardware / unbind when NO other active bridge needs the matrix
+        if (holders.isEmpty()) {
+            if (gm != null && connected) {
+                runCatching {
+                    when (mode) {
+                        GlyphHardwareBridge.Mode.TOY -> gm.turnOff()
+                        GlyphHardwareBridge.Mode.APP_LIVE -> gm.closeAppMatrix()
+                    }
+                }
+            }
+            runCatching { gm?.unInit() }
+            connected = false
+            connecting = false
+            manager = null
+            Log.i(TAG, "Shared GlyphMatrix session released (no remaining holders)")
+        } else {
+            // Another holder (e.g., LiveGlyphMonitorService after Toy AOD unbind) is still active:
+            // re-register target cleanly without tearing down its binder connection!
+            if (gm != null && connected) {
+                runCatching { gm.register(resolveTargetDevice()) }
+            }
+            Log.i(TAG, "Holder released ($mode), keeping shared session alive for ${holders.size} remaining holder(s)")
+        }
+    }
+
+    @Synchronized
+    fun reclaim(context: Context) {
+        if (holders.isEmpty()) return
+        val gm = manager
+        if (gm == null || !connected) {
+            ensureConnected(context)
+            return
+        }
+        val ok = runCatching { gm.register(resolveTargetDevice()) }.getOrDefault(false)
+        Log.i(TAG, "Reclaimed GlyphMatrix session: register=$ok")
+        if (!ok) {
+            connected = false
+            ensureConnected(context)
+        }
+    }
+
+    @Synchronized
+    fun ensureConnected(context: Context) {
+        if (holders.isEmpty() || connected || connecting) return
+        val now = System.currentTimeMillis()
+        if (now - lastReconnectAttemptMs < RECONNECT_COOLDOWN_MS) return
+        lastReconnectAttemptMs = now
+        runCatching { manager?.unInit() }
+        manager = null
+        initInternal(context.applicationContext)
+    }
+
+    fun render(
+        context: Context,
+        mode: GlyphHardwareBridge.Mode,
+        hwFrame: IntArray,
+    ) {
+        val gm = manager
+        if (!connected || gm == null) {
+            ensureConnected(context)
+            return
+        }
+        runCatching {
+            when (mode) {
+                GlyphHardwareBridge.Mode.TOY -> gm.setMatrixFrame(hwFrame)
+                GlyphHardwareBridge.Mode.APP_LIVE -> gm.setAppMatrixFrame(hwFrame)
+            }
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to render frame ($mode), forcing reconnect: ${err.message}")
+            connected = false
+            ensureConnected(context)
+        }
+    }
+
+    fun clearActiveMode(mode: GlyphHardwareBridge.Mode) {
+        val gm = manager ?: return
+        if (!connected) return
+        runCatching {
+            when (mode) {
+                GlyphHardwareBridge.Mode.TOY -> gm.turnOff()
+                GlyphHardwareBridge.Mode.APP_LIVE -> gm.closeAppMatrix()
+            }
+        }
+    }
+
+    private fun initInternal(appCtx: Context) {
+        connecting = true
+        runCatching {
+            val gm = GlyphMatrixManager.getInstance(appCtx)
+            manager = gm
+            gm.init(object : GlyphMatrixManager.Callback {
+                override fun onServiceConnected(name: ComponentName?) {
+                    synchronized(this@SharedGlyphSession) {
+                        connecting = false
+                        if (holders.isEmpty()) {
+                            runCatching { gm.unInit() }
+                            connected = false
+                            return
+                        }
+                        val target = resolveTargetDevice()
+                        val ok = runCatching { gm.register(target) }.getOrDefault(false)
+                        connected = true
+                        Log.i(TAG, "Shared GlyphMatrix connected, target=$target, register=$ok, holders=${holders.size}")
+                        holders.toList().forEach { it.notifyConnected() }
+                    }
+                }
+
+                override fun onServiceDisconnected(name: ComponentName?) {
+                    synchronized(this@SharedGlyphSession) {
+                        connected = false
+                        connecting = false
+                        Log.i(TAG, "Shared GlyphMatrix disconnected")
+                    }
+                }
+            })
+        }.onFailure {
+            connected = false
+            connecting = false
+            Log.w(TAG, "GlyphMatrix unavailable on this device: ${it.message}")
+        }
+    }
+
+    fun resolveTargetDevice(): String = runCatching {
+        when {
+            Common.is25111p() -> Glyph.DEVICE_25111p
+            else -> Glyph.DEVICE_23112
+        }
+    }.getOrDefault(Glyph.DEVICE_23112)
+}
+
+/**
+ * Safe per-caller handle over [SharedGlyphSession] supporting both Toy mode
+ * ([setMatrixFrame]) and live app-driven mode ([setAppMatrixFrame]).
  */
 class GlyphHardwareBridge(
     private val context: Context,
@@ -25,17 +201,9 @@ class GlyphHardwareBridge(
     }
 
     @Volatile
-    private var manager: GlyphMatrixManager? = null
-
-    @Volatile
-    private var connected = false
-
-    @Volatile
     private var disposed = false
 
     @Volatile
-    private var lastReconnectAttemptMs = 0L
-
     private var onConnectedCallback: (() -> Unit)? = null
 
     val matrixLength: Int
@@ -44,128 +212,50 @@ class GlyphHardwareBridge(
             if (len > 0) len else MatrixGeometry.SIZE
         }.getOrDefault(MatrixGeometry.SIZE)
 
-    @Synchronized
     fun connect(onConnected: (() -> Unit)? = null) {
         disposed = false
         if (onConnected != null) onConnectedCallback = onConnected
-        if (manager != null && connected) {
-            onConnected?.invoke()
-            return
-        }
-        initManagerInternal()
+        SharedGlyphSession.acquire(context, this, onConnected)
     }
 
-    /**
-     * Re-registers the device target with Nothing's Glyph service (or reconnects if dropped).
-     * Used after power plug/unplug or screen events where Nothing OS temporarily claims the matrix.
-     */
-    @Synchronized
+    internal fun notifyConnected() {
+        if (!disposed) {
+            onConnectedCallback?.invoke()
+        }
+    }
+
     fun reclaimSession() {
-        if (disposed) return
-        val gm = manager
-        if (gm == null || !connected) {
-            ensureConnected()
-            return
-        }
-        val ok = runCatching {
-            gm.register(resolveTargetDevice())
-            true
-        }.getOrDefault(false)
-        if (!ok) {
-            connected = false
-            ensureConnected()
+        if (!disposed) {
+            SharedGlyphSession.reclaim(context)
         }
     }
 
-    @Synchronized
     fun ensureConnected() {
-        if (disposed || connected) return
-        val now = System.currentTimeMillis()
-        if (now - lastReconnectAttemptMs < RECONNECT_COOLDOWN_MS) return
-        lastReconnectAttemptMs = now
-        runCatching { manager?.unInit() }
-        manager = null
-        initManagerInternal()
-    }
-
-    private fun initManagerInternal() {
-        runCatching {
-            val gm = GlyphMatrixManager.getInstance(context.applicationContext)
-            manager = gm
-            gm.init(object : GlyphMatrixManager.Callback {
-                override fun onServiceConnected(name: ComponentName?) {
-                    if (disposed) return
-                    val target = resolveTargetDevice()
-                    val ok = runCatching { gm.register(target) }.getOrDefault(false)
-                    connected = true
-                    Log.i(TAG, "GlyphMatrix connected ($mode), target=$target, register=$ok")
-                    onConnectedCallback?.invoke()
-                }
-
-                override fun onServiceDisconnected(name: ComponentName?) {
-                    connected = false
-                    Log.i(TAG, "GlyphMatrix disconnected ($mode)")
-                }
-            })
-        }.onFailure {
-            connected = false
-            Log.w(TAG, "GlyphMatrix unavailable on this device: ${it.message}")
+        if (!disposed) {
+            SharedGlyphSession.ensureConnected(context)
         }
     }
 
     fun renderFrame(frame: GlyphFrame, masterBrightnessPercent: Int) {
         if (disposed) return
-        if (!connected) {
-            ensureConnected()
-            return
-        }
-        val gm = manager ?: return
         val hw = MatrixGeometry.toHardwareFrame(
             pixels = frame.pixels,
             masterPercent = masterBrightnessPercent,
             targetLength = matrixLength,
         )
-        runCatching {
-            when (mode) {
-                Mode.TOY -> gm.setMatrixFrame(hw)
-                Mode.APP_LIVE -> gm.setAppMatrixFrame(hw)
-            }
-        }.onFailure {
-            Log.w(TAG, "Failed to render frame ($mode), reconnecting: ${it.message}")
-            connected = false
-            ensureConnected()
-        }
+        SharedGlyphSession.render(context, mode, hw)
     }
 
     fun clear() {
-        val gm = manager ?: return
-        runCatching {
-            when (mode) {
-                Mode.TOY -> gm.turnOff()
-                Mode.APP_LIVE -> gm.closeAppMatrix()
-            }
+        if (!disposed) {
+            SharedGlyphSession.clearActiveMode(mode)
         }
     }
 
-    @Synchronized
     fun disconnect() {
+        if (disposed) return
         disposed = true
         onConnectedCallback = null
-        clear()
-        runCatching { manager?.unInit() }
-        manager = null
-        connected = false
-    }
-
-    private fun resolveTargetDevice(): String = runCatching {
-        when {
-            Common.is25111p() -> Glyph.DEVICE_25111p
-            else -> Glyph.DEVICE_23112
-        }
-    }.getOrDefault(Glyph.DEVICE_23112)
-
-    companion object {
-        private const val TAG = "OWogGlyphBridge"
-        private const val RECONNECT_COOLDOWN_MS = 1_500L
+        SharedGlyphSession.release(this, mode)
     }
 }

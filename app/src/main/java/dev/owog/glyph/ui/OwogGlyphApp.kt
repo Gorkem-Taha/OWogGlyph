@@ -319,8 +319,10 @@ private fun StatesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
-                                if (toyBound) {
-                                    "Glyph Toy aktif — Toy açıkken çakışma önlenir"
+                                if (toyBound && liveRunning) {
+                                    "Canlı Mod aktif — Glyph Toy çakışması otomatik engelleniyor"
+                                } else if (toyBound) {
+                                    "Glyph Toy bağlı — sürekli canlı takip için bunu da açabilirsin"
                                 } else {
                                     "Açık uygulamaya, şarja ve müziğe göre arka LED'i otomatik değiştirir"
                                 },

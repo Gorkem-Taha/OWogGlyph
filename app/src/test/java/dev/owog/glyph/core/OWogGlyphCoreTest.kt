@@ -392,37 +392,26 @@ class OWogGlyphCoreTest {
             return count
         }
 
-        fun outerRimEnergy(frame: GlyphFrame): Int {
-            var sum = 0
-            for (y in 0 until MatrixGeometry.SIZE) {
-                for (x in 0 until MatrixGeometry.SIZE) {
-                    if (hypot(x - 12.0, y - 12.0) >= 11.4) {
-                        sum += frame.pixels[MatrixGeometry.indexOf(x, y)]
-                    }
-                }
+        fun sideBarLitPixels(frame: GlyphFrame): Int {
+            val cols = listOf(1, 3, 5, 19, 21, 23)
+            return cols.sumOf { x ->
+                (0 until MatrixGeometry.SIZE).count { y -> frame.pixels[MatrixGeometry.indexOf(x, y)] > 0 }
             }
-            return sum
         }
 
-        fun inwardWaveEnergy(frame: GlyphFrame): Int {
-            var sum = 0
-            for (y in 0 until MatrixGeometry.SIZE) {
-                for (x in 0 until MatrixGeometry.SIZE) {
-                    val r = hypot(x - 12.0, y - 12.0)
-                    if (r in 7.7..10.5) {
-                        sum += frame.pixels[MatrixGeometry.indexOf(x, y)]
-                    }
-                }
+        fun gapColsLitPixels(frame: GlyphFrame): Int {
+            val gaps = listOf(2, 4, 6, 18, 20, 22)
+            return gaps.sumOf { x ->
+                (0 until MatrixGeometry.SIZE).count { y -> frame.pixels[MatrixGeometry.indexOf(x, y)] > 0 }
             }
-            return sum
         }
 
         assertTrue("Center YouTube logo should be visible", centerLogoLit(quietFrame) >= 18)
-        assertTrue("Quiet wave should anchor on the outermost rim", outerRimEnergy(quietFrame) > 0)
-        assertEquals("Quiet wave should not reach inward zone", 0, inwardWaveEnergy(quietFrame))
+        assertEquals("Gap columns between vertical bars should stay dark for crisp separation", 0, gapColsLitPixels(loudFrame))
+        assertTrue("Quiet side bars should stay short at bottom", sideBarLitPixels(quietFrame) in 6..18)
         assertTrue(
-            "Loud audio should grow inward from the outer rim toward the center",
-            inwardWaveEnergy(loudFrame) > 1000 && outerWaveEnergy(loudFrame) > outerWaveEnergy(quietFrame) * 3,
+            "Loud audio should raise vertical equalizer bars significantly higher",
+            sideBarLitPixels(loudFrame) > sideBarLitPixels(quietFrame) * 4,
         )
 
         // Custom extracted 11x11 icon renders cleanly in center for unknown apps

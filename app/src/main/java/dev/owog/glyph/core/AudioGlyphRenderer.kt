@@ -1,10 +1,6 @@
 package dev.owog.glyph.core
 
-import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.atan2
 import kotlin.math.cos
-import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -17,12 +13,34 @@ object AudioGlyphRenderer {
 
     const val ICON_SIZE = 11
     private const val ICON_OFFSET = (MatrixGeometry.SIZE - ICON_SIZE) / 2 // 7
-    private const val CENTER = 12.0
-    private const val WAVE_OUTER_R = 12.55
-    private const val WAVE_MIN_INNER_R = 7.7
-    private const val WAVE_MAX_LEN = WAVE_OUTER_R - WAVE_MIN_INNER_R // 4.85 inward from edge
     const val BAND_COUNT = 8
-    private const val RAY_COUNT = 16
+
+    private val SIDE_BAR_COLUMNS = listOf(
+        // Left 3 tall vertical equalizer bars (x, bandIdx)
+        Pair(1, 0),
+        Pair(3, 1),
+        Pair(5, 2),
+        // Right 3 tall vertical equalizer bars (x, bandIdx)
+        Pair(19, 3),
+        Pair(21, 4),
+        Pair(23, 5),
+    )
+
+    private val BOTTOM_BAR_COLUMNS = listOf(
+        Pair(8, 2),
+        Pair(10, 4),
+        Pair(12, 0),
+        Pair(14, 5),
+        Pair(16, 3),
+    )
+
+    private val TOP_BAR_COLUMNS = listOf(
+        Pair(8, 6),
+        Pair(10, 3),
+        Pair(12, 1),
+        Pair(14, 4),
+        Pair(16, 7),
+    )
 
     enum class BuiltInLogo {
         YOUTUBE,
@@ -70,26 +88,27 @@ object AudioGlyphRenderer {
     }
 
     /**
-     * Generates smooth, musical synthetic 8-band levels when live Visualizer capture
-     * is disabled by the user or unavailable (e.g., DRM or no microphone permission).
+     * Generates lively, dynamic 8-band equalizer levels (full low-to-high range) when live
+     * Visualizer capture is disabled by the user or unavailable (DRM / no mic permission).
      */
     fun syntheticBands(tick: Int, volumeFraction: Float = 0.7f): FloatArray {
-        val vol = volumeFraction.coerceIn(0.22f, 1.0f)
-        val t = tick * 0.34
+        val vol = volumeFraction.coerceIn(0.28f, 1.0f)
+        val t = tick * 0.42
         return FloatArray(BAND_COUNT) { i ->
-            val phase = i * 0.85
-            val beat = 0.5 + 0.5 * sin(t * 1.15 - i * 0.42)
-            val sub = 0.5 + 0.5 * cos(t * 1.9 + phase)
-            val accent = 0.5 + 0.5 * sin(t * 0.55 + i * 1.3)
-            val raw = (0.18 + 0.48 * beat + 0.22 * sub + 0.12 * accent) * vol
-            raw.toFloat().coerceIn(0.06f, 1.0f)
+            val primary = 0.5 + 0.5 * sin(t * (1.05 + (i % 3) * 0.35) + i * 1.15)
+            val bounce = 0.5 + 0.5 * cos(t * 1.85 - i * 0.9)
+            val shaped = (primary * 0.65 + bounce * 0.35)
+            // Square slightly so bars visibly drop low and punch high
+            val punch = shaped * shaped * 0.85 + shaped * 0.15
+            (0.08 + punch * 0.92 * vol).toFloat().coerceIn(0.05f, 1.0f)
         }
     }
 
     /**
      * Renders a 25x25 frame with:
-     * - Center (r <= 6.5): handcrafted logo for known apps, or dynamic 11x11 extracted app icon, or music note.
-     * - Outer ring (r = 7.9..12.5): 16 symmetric radial audio wave bars reacting to [bands] (8 bands, 0f..1f).
+     * - Center (x=7..17, y=7..17): handcrafted logo for known apps, dynamic 11x11 app icon, or music note.
+     * - Left & Right (x=1,3,5 & x=19,21,23): 6 crisp tall vertical equalizer bars rising & falling.
+     * - Top & Bottom (x=8,10,12,14,16): 5+5 crisp vertical bars pulsing inward from top & bottom edges.
      */
     fun renderAudioWaveFrame(
         packageName: String?,
@@ -104,10 +123,10 @@ object AudioGlyphRenderer {
         val avgEnergy = safeBands.average().toFloat().coerceIn(0f, 1f)
 
         return CanvasBuilder().apply {
-            // 1) Outer circular radial audio wave (16 rays mirrored cleanly left/right)
-            renderRadialWave(this, safeBands, tick, avgEnergy)
+            // 1) Crisp vertical rising/falling equalizer bars around the center logo
+            renderVerticalEqualizerBars(this, safeBands)
 
-            // 2) Center logo (with clean dark moat around r=6.6..7.6 so icon stays crisp)
+            // 2) Center logo (kept cleanly separated by 1px dark moat at x=6,18 and y=6,18)
             val logo = resolveBuiltInLogo(packageName)
             val iconBrightness = (210 + (avgEnergy * 45f).roundToInt()).coerceIn(210, 255)
             when {
@@ -120,60 +139,91 @@ object AudioGlyphRenderer {
     }
 
     /**
-     * Renders 16 symmetric radial audio wave bars growing INWARD from the outermost
-     * circular perimeter (r = 12.55) toward the center app logo (down to r = 7.7).
+     * Draws clean, non-rotating vertical equalizer bars that rise and fall smoothly:
+     * - Left & right side bars rise upward from the bottom edge of the circular matrix.
+     * - Bottom bars rise upward from the bottom rim toward the logo.
+     * - Top bars drop downward from the top rim toward the logo.
      */
-    private fun renderRadialWave(
+    private fun renderVerticalEqualizerBars(
         canvas: CanvasBuilder,
         bands: FloatArray,
-        tick: Int,
-        avgEnergy: Float,
     ) {
-        val sectorAngle = (2.0 * PI) / RAY_COUNT
-        val slowRotation = (tick * 0.015) % (2.0 * PI)
+        // Left & right full-height vertical bars rising from bottom to top
+        for ((x, bandIdx) in SIDE_BAR_COLUMNS) {
+            val topY = firstInsideY(x) ?: continue
+            val bottomY = lastInsideY(x) ?: continue
+            val maxHeight = (bottomY - topY + 1).coerceAtLeast(1)
+            val energy = bands[bandIdx % BAND_COUNT]
+            val barHeight = (1 + (energy * (maxHeight - 1)).roundToInt()).coerceIn(1, maxHeight)
 
-        for (y in 0 until MatrixGeometry.SIZE) {
-            for (x in 0 until MatrixGeometry.SIZE) {
-                if (!MatrixGeometry.isInside(x, y)) continue
-                val dx = x - CENTER
-                val dy = y - CENTER
-                val r = hypot(dx, dy)
-                if (r < WAVE_MIN_INNER_R - 0.15) continue
-
-                var angle = atan2(dy, dx) + PI - slowRotation
-                while (angle < 0.0) angle += 2.0 * PI
-                while (angle >= 2.0 * PI) angle -= 2.0 * PI
-
-                val rayFloat = angle / sectorAngle
-                val rayIdx = rayFloat.toInt() % RAY_COUNT
-                val localPos = rayFloat - rayFloat.toInt() // 0..1 within ray sector
-                val distFromRayCenter = abs(localPos - 0.5) * 2.0 // 0 at center, 1 at gap edge
-
-                // Keep crisp separation between adjacent radial wave bars
-                if (distFromRayCenter > 0.66) continue
-
-                // Mirror 8 bands symmetrically across left & right halves of the circle
-                val half = RAY_COUNT / 2
-                val mirroredIdx = if (rayIdx < half) rayIdx else (RAY_COUNT - 1 - rayIdx)
-                val bandEnergy = bands[mirroredIdx % BAND_COUNT]
-
-                val barLen = (0.85 + bandEnergy * (WAVE_MAX_LEN - 0.85)).coerceAtMost(WAVE_MAX_LEN)
-                val minR = (WAVE_OUTER_R - barLen).coerceAtLeast(WAVE_MIN_INNER_R)
-                if (r >= minR) {
-                    // 0.0 at outermost perimeter -> 1.0 at the inward-reaching tip
-                    val inwardProgress = ((WAVE_OUTER_R - r) / barLen.coerceAtLeast(0.5)).coerceIn(0.0, 1.0)
-                    val angularSoft = (1.0 - (distFromRayCenter / 0.74) * 0.35).coerceIn(0.45, 1.0)
-                    val baseBright = 100.0 + inwardProgress * 120.0 + bandEnergy * 45.0 + avgEnergy * 15.0
-                    val isInnerTip = (r - minR) < 0.95 && bandEnergy > 0.22f
-                    val finalB = if (isInnerTip) {
-                        (baseBright * 1.18 * angularSoft).roundToInt()
-                    } else {
-                        (baseBright * angularSoft).roundToInt()
-                    }
-                    canvas.blendMax(x, y, finalB.coerceIn(35, 255))
+            for (step in 0 until barHeight) {
+                val y = bottomY - step
+                val isTip = step == barHeight - 1
+                val progress = if (barHeight > 1) step.toDouble() / (barHeight - 1) else 1.0
+                val brightness = when {
+                    isTip && energy > 0.18f -> 255
+                    isTip -> 170
+                    else -> (95 + progress * 120 + energy * 25).roundToInt().coerceIn(80, 235)
                 }
+                canvas.set(x, y, brightness)
             }
         }
+
+        // Bottom vertical bars rising upward from bottom rim (stopping at y = 19 to leave moat below logo)
+        for ((x, bandIdx) in BOTTOM_BAR_COLUMNS) {
+            val bottomY = lastInsideY(x) ?: continue
+            val minY = 19
+            val maxHeight = (bottomY - minY + 1).coerceAtLeast(1)
+            val energy = bands[bandIdx % BAND_COUNT]
+            val barHeight = (1 + (energy * (maxHeight - 1)).roundToInt()).coerceIn(1, maxHeight)
+
+            for (step in 0 until barHeight) {
+                val y = bottomY - step
+                val isTip = step == barHeight - 1
+                val progress = if (barHeight > 1) step.toDouble() / (barHeight - 1) else 1.0
+                val brightness = when {
+                    isTip && energy > 0.22f -> 255
+                    isTip -> 155
+                    else -> (90 + progress * 115 + energy * 25).roundToInt().coerceIn(75, 225)
+                }
+                canvas.set(x, y, brightness)
+            }
+        }
+
+        // Top vertical bars dropping downward from top rim (stopping at y = 5 to leave moat above logo)
+        for ((x, bandIdx) in TOP_BAR_COLUMNS) {
+            val topY = firstInsideY(x) ?: continue
+            val maxY = 5
+            val maxHeight = (maxY - topY + 1).coerceAtLeast(1)
+            val energy = bands[bandIdx % BAND_COUNT]
+            val barHeight = (1 + (energy * (maxHeight - 1)).roundToInt()).coerceIn(1, maxHeight)
+
+            for (step in 0 until barHeight) {
+                val y = topY + step
+                val isTip = step == barHeight - 1
+                val progress = if (barHeight > 1) step.toDouble() / (barHeight - 1) else 1.0
+                val brightness = when {
+                    isTip && energy > 0.22f -> 255
+                    isTip -> 155
+                    else -> (90 + progress * 115 + energy * 25).roundToInt().coerceIn(75, 225)
+                }
+                canvas.set(x, y, brightness)
+            }
+        }
+    }
+
+    private fun firstInsideY(x: Int): Int? {
+        for (y in 0 until MatrixGeometry.SIZE) {
+            if (MatrixGeometry.isInside(x, y)) return y
+        }
+        return null
+    }
+
+    private fun lastInsideY(x: Int): Int? {
+        for (y in MatrixGeometry.SIZE - 1 downTo 0) {
+            if (MatrixGeometry.isInside(x, y)) return y
+        }
+        return null
     }
 
     private fun drawCustomIcon11x11(canvas: CanvasBuilder, pixels: IntArray, maxBright: Int) {

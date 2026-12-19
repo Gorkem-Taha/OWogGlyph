@@ -55,16 +55,21 @@ class LiveGlyphMonitorService : Service() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 Intent.ACTION_POWER_CONNECTED -> {
+                    Log.i(TAG, "ACTION_POWER_CONNECTED received")
                     DeviceStateReader.notifyPowerEvent(connected = true)
                     triggerImmediateRefresh(reclaimGlyph = true)
                 }
                 Intent.ACTION_POWER_DISCONNECTED -> {
+                    Log.i(TAG, "ACTION_POWER_DISCONNECTED received")
                     DeviceStateReader.notifyPowerEvent(connected = false)
                     triggerImmediateRefresh(reclaimGlyph = true)
                 }
+                Intent.ACTION_BATTERY_CHANGED -> {
+                    DeviceStateReader.notifyBatteryIntent(intent)
+                    triggerImmediateRefresh(reclaimGlyph = false)
+                }
                 Intent.ACTION_SCREEN_ON,
                 Intent.ACTION_SCREEN_OFF,
-                Intent.ACTION_BATTERY_CHANGED,
                 -> {
                     triggerImmediateRefresh(reclaimGlyph = false)
                 }
@@ -167,10 +172,8 @@ class LiveGlyphMonitorService : Service() {
 
             while (isActive) {
                 try {
-                    // Yield to interactive Pixel Editor LED test or active Glyph Toy to avoid conflicts
-                    if (GlyphRuntimeCoordinator.editorLivePreviewActive.value ||
-                        GlyphRuntimeCoordinator.toyServiceBound.value
-                    ) {
+                    // Yield only to interactive Pixel Editor LED test so previews don't fight each other
+                    if (GlyphRuntimeCoordinator.editorLivePreviewActive.value) {
                         audioMonitor?.stop()
                         waitOrWake(350L)
                         continue
@@ -209,6 +212,12 @@ class LiveGlyphMonitorService : Service() {
                         rules = appState.data.rules,
                         animations = appState.allAnimations,
                     )
+                    if (anim?.id != lastAnimId) {
+                        Log.i(
+                            "OWogState",
+                            "LIVE anim -> ${anim?.id} (charging=${cachedState.charging}, bat=${cachedState.batteryPercent}%, screen=${cachedState.screenOn}, music=${cachedState.musicPlaying}, fg=${cachedState.foregroundPackage})",
+                        )
+                    }
 
                     if (anim == null || anim.frames.isEmpty()) {
                         audioMonitor?.stop()
@@ -225,6 +234,7 @@ class LiveGlyphMonitorService : Service() {
 
                     // Dynamic live download bar + real-time percentage
                     if (anim.id == PresetAnimations.ID_DOWNLOADING && cachedState.downloading) {
+                        lastAnimId = anim.id
                         audioMonitor?.stop()
                         val liveFrame = DynamicGlyphRenderer.renderLiveDownloadFrame(
                             cachedState.downloadProgressPercent,
@@ -237,6 +247,7 @@ class LiveGlyphMonitorService : Service() {
 
                     // Dynamic live charging battery + real-time percentage
                     if (anim.id == PresetAnimations.ID_PLASMA_BATTERY && cachedState.charging) {
+                        lastAnimId = anim.id
                         audioMonitor?.stop()
                         val liveChargeFrame = DynamicGlyphRenderer.renderLiveChargingFrame(
                             cachedState.batteryPercent,
@@ -254,6 +265,7 @@ class LiveGlyphMonitorService : Service() {
 
                     // Dynamic center app logo + outer inward radial audio wave (live Visualizer sync or synthetic)
                     if (anim.id == PresetAnimations.ID_EQUALIZER && cachedState.musicPlaying) {
+                        lastAnimId = anim.id
                         val bands = if (appState.data.audioWaveMode == AudioWaveMode.AUTO_SYNC) {
                             audioMonitor?.sampleBands()
                                 ?: AudioGlyphRenderer.syntheticBands(audioTick, cachedState.mediaVolumeFraction)
