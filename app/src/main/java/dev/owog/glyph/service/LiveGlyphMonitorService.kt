@@ -320,10 +320,10 @@ class LiveGlyphMonitorService : Service() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "OWogGlyph Canlı Matrix",
+            getString(R.string.service_channel_name),
             NotificationManager.IMPORTANCE_MIN,
         ).apply {
-            description = "Durum, arama, yazma, indirme, şarj ve uygulama bazlı Glyph Matrix kontrolü"
+            description = getString(R.string.service_channel_desc)
             setShowBadge(false)
         }
         nm.createNotificationChannel(channel)
@@ -344,10 +344,10 @@ class LiveGlyphMonitorService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_owog)
-            .setContentTitle("OWogGlyph Canlı Mod Aktif")
-            .setContentText("Durum, bildirim ve uygulama kurallarına göre arka LED yönetiliyor")
+            .setContentTitle(getString(R.string.service_notif_title))
+            .setContentText(getString(R.string.service_notif_text))
             .setContentIntent(openIntent)
-            .addAction(0, "Durdur", stopIntent)
+            .addAction(0, getString(R.string.service_action_stop), stopIntent)
             .setOngoing(true)
             .setSilent(true)
             .build()

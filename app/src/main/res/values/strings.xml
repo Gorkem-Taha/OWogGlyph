@@ -2,7 +2,253 @@
     <string name="app_name">OWogGlyph</string>
     <string name="toy_name">OWogGlyph</string>
     <string name="toy_summary">Custom pixel art, compact text, state &amp; per-app animations</string>
-    <string name="notif_listener_label">OWogGlyph Bildirim &amp; İndirme Dinleyici</string>
-    <string name="typing_service_label">OWogGlyph Yazma Algılayıcı</string>
-    <string name="typing_service_desc">Yalnızca klavyede yazı yazma hareketini algılayarak Glyph animasyonu oynatır. Yazdığınız metinleri asla okumaz veya kaydetmez.</string>
+    <string name="notif_listener_label">OWogGlyph Notification &amp; Media Listener</string>
+    <string name="typing_service_label">OWogGlyph Typing Detector</string>
+    <string name="typing_service_desc">Detects keyboard typing activity only to trigger the Glyph typing animation. Never reads or stores any typed text.</string>
+
+    <!-- Navigation tabs -->
+    <string name="tab_states">States</string>
+    <string name="tab_apps">Apps</string>
+    <string name="tab_editor">Editor</string>
+    <string name="tab_gallery">Gallery</string>
+
+    <!-- Header & main controls -->
+    <string name="app_subtitle">Rootless • 25×25 Glyph Matrix Studio</string>
+    <string name="live_mode_title">Live State &amp; App Mode</string>
+    <string name="live_mode_desc_default">Automatically updates back LEDs for open apps, charging, calls &amp; audio</string>
+    <string name="live_mode_desc_toy_active">Live Mode active — Glyph Toy conflicts prevented automatically</string>
+    <string name="live_mode_desc_toy_bound">Glyph Toy bound — turn this on for continuous live tracking</string>
+    <string name="auto_start_boot_title">Auto-start after reboot</string>
+    <string name="auto_start_boot_desc">Resume Live Mode automatically when your phone restarts</string>
+    <string name="led_brightness">LED Brightness</string>
+    <string name="open_toys_manager">Open Glyph Toys Manager (AOD &amp; Button)</string>
+    <string name="open_toys_fallback_toast">Open Settings → Glyph Interface → Glyph Toys</string>
+    <string name="setup_guide_button">Setup Guide</string>
+
+    <!-- Audio wave card -->
+    <string name="audio_card_title">Audio Equalizer &amp; App Logo</string>
+    <string name="audio_card_desc">Active audio app logo in center with vertical equalizer bars (YouTube, Spotify, any app)</string>
+    <string name="audio_mode_sync">Live Audio Sync</string>
+    <string name="audio_mode_synthetic">No-Perm Rhythm</string>
+    <string name="audio_hint_synthetic">Microphone permission off, no green indicator; volume-responsive smooth equalizer bars.</string>
+    <string name="audio_hint_sync_ready">Live audio intensity active (stops when paused, falls back on DRM/silent streams).</string>
+    <string name="audio_hint_sync_needs_perm">Requires microphone permission for output visualizer (never records room audio); uses rhythm fallback otherwise.</string>
+    <string name="audio_screen_off_title">Show when screen is off</string>
+    <string name="audio_screen_off_desc">Continues during background music with lower brightness &amp; battery-friendly FPS</string>
+    <string name="toast_audio_sync_enabled">Live audio sync enabled!</string>
+    <string name="toast_audio_sync_denied">Microphone permission denied — rhythm fallback will be used</string>
+
+    <!-- Permissions card -->
+    <string name="permissions_title">Optional Permissions (No Root)</string>
+    <string name="perm_usage_on">Usage: On</string>
+    <string name="perm_usage_off">Grant Usage Access</string>
+    <string name="perm_notif_on">Notif &amp; Media: On</string>
+    <string name="perm_notif_off">Notif &amp; Media</string>
+    <string name="perm_typing_on">Typing: On</string>
+    <string name="perm_typing_off">Typing Access</string>
+    <string name="perm_audio_on">Audio Sync: On</string>
+    <string name="perm_audio_off">Audio Sync Perm</string>
+
+    <!-- State rules list -->
+    <string name="section_state_rules">STATE-BASED PIXEL RULES</string>
+    <string name="not_selected_tap">Not selected (tap to pick)</string>
+    <string name="pick_anim_for_trigger">Pick animation for %1$s</string>
+
+    <!-- Apps screen -->
+    <string name="apps_title">Per-App Pixels</string>
+    <string name="apps_subtitle">Show a custom pixel animation when an app is open or sends a notification.</string>
+    <string name="chip_app_foreground">App Open</string>
+    <string name="chip_app_notification">On Notification</string>
+    <string name="apps_search_placeholder">Search apps (Instagram, WhatsApp, Spotify…)</string>
+    <string name="section_active_app_rules">ACTIVE APP RULES (%1$d)</string>
+    <string name="section_loading_apps">LOADING INSTALLED APPS…</string>
+    <string name="section_installed_apps">INSTALLED APPS (%1$d)</string>
+    <string name="assign_animation_cta">+ Assign</string>
+    <string name="action_delete">Delete</string>
+
+    <!-- Editor screen -->
+    <string name="editor_title">25×25 Pixel Editor</string>
+    <string name="editor_led_live">LED Live</string>
+    <string name="editor_led_test">LED Test</string>
+    <string name="editor_save">Save</string>
+    <string name="editor_anim_name">Animation Name</string>
+    <string name="editor_default_name">New Pixel</string>
+    <string name="editor_copy_suffix">%1$s (Copy)</string>
+    <string name="editor_saved_desc">Created in editor (%1$d frames)</string>
+    <string name="editor_saved_toast">Saved: %1$s</string>
+    <string name="editor_image_imported_toast">Image converted to 25×25 pixel frame</string>
+    <string name="editor_image_error_toast">Could not read image: %1$s</string>
+    <string name="brush_erase">Eraser</string>
+    <string name="brush_low">Low</string>
+    <string name="brush_mid">Mid</string>
+    <string name="brush_full">Full</string>
+    <string name="tool_play">Play</string>
+    <string name="tool_stop">Stop</string>
+    <string name="tool_mini_text">Mini Text</string>
+    <string name="tool_from_image">From Image</string>
+    <string name="tool_mirror">Mirror</string>
+    <string name="tool_invert">Invert</string>
+    <string name="tool_clear">Clear</string>
+    <string name="editor_frames_header">Frames (%1$d/%2$d) • %3$d ms</string>
+    <string name="cd_duplicate_frame">Duplicate</string>
+    <string name="cd_add_frame">New Frame</string>
+    <string name="cd_delete_frame">Delete Frame</string>
+
+    <!-- Compact text dialog -->
+    <string name="text_dialog_title">Create Compact Pixel Text</string>
+    <string name="text_dialog_label">Text (ASCII &amp; Turkish supported)</string>
+    <string name="text_font_3x5">Mini 3×5 (Recommended)</string>
+    <string name="text_font_5x7">Medium 5×7</string>
+    <string name="text_subtle_border">Subtle circular border</string>
+    <string name="text_prefix">Text: %1$s</string>
+    <string name="action_create">Create</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_close">Close</string>
+
+    <!-- Gallery screen -->
+    <string name="gallery_title">Gallery &amp; Share</string>
+    <string name="gallery_subtitle">%1$d animations • .owogglyph.json compatible</string>
+    <string name="gallery_import_file">From File</string>
+    <string name="gallery_paste_json">Paste JSON</string>
+    <string name="gallery_export_all">All</string>
+    <string name="gallery_meta_builtin">%1$s • %2$d frames • Built-in</string>
+    <string name="gallery_meta_custom">%1$s • %2$d frames • Custom</string>
+    <string name="gallery_copy_json">Copy JSON</string>
+    <string name="gallery_json_copied_toast">JSON copied to clipboard</string>
+    <string name="gallery_import_success_toast">Imported %1$d animation(s)!</string>
+    <string name="gallery_import_invalid_toast">Invalid file: %1$s</string>
+    <string name="gallery_paste_title">Import OWogGlyph JSON</string>
+    <string name="gallery_paste_label">Paste shared JSON text</string>
+    <string name="gallery_import_btn">Import</string>
+    <string name="gallery_import_error_toast">Error: %1$s</string>
+    <string name="gallery_file_read_error">Could not read file</string>
+    <string name="cd_edit">Edit</string>
+    <string name="cd_share">Share</string>
+    <string name="share_subject">OWogGlyph Animation</string>
+    <string name="share_chooser">Share OWogGlyph</string>
+    <string name="share_error_toast">Share error: %1$s</string>
+    <string name="anim_frames_count">%1$s • %2$d frames</string>
+
+    <!-- Foreground service notification -->
+    <string name="service_channel_name">OWogGlyph Live Matrix</string>
+    <string name="service_channel_desc">Controls Nothing Glyph Matrix LEDs by device state, calls, typing, downloads, charging &amp; apps</string>
+    <string name="service_notif_title">OWogGlyph Live Mode Active</string>
+    <string name="service_notif_text">Driving back LEDs according to your state, notification &amp; app rules</string>
+    <string name="service_action_stop">Stop</string>
+
+    <!-- Onboarding wizard -->
+    <string name="onboarding_skip">Skip</string>
+    <string name="onboarding_back">Back</string>
+    <string name="onboarding_next">Next</string>
+    <string name="onboarding_finish">Open Studio</string>
+    <string name="onboarding_step_label">STEP %1$d / %2$d</string>
+
+    <string name="onboarding_step1_title">Welcome to OWogGlyph</string>
+    <string name="onboarding_step1_body" formatted="false">Turn your Nothing Phone (3) 25×25 Glyph Matrix into a live pixel studio — custom animations, per-app logos, live charging %, download bar, and audio equalizer.</string>
+    <string name="onboarding_badge_rootless" formatted="false">100% Rootless • Official Nothing SDK</string>
+    <string name="onboarding_badge_privacy">Offline-First • Zero Telemetry or Ads</string>
+    <string name="onboarding_badge_share">Shareable .owogglyph.json Pixel Packs</string>
+
+    <string name="onboarding_step2_title">Optional Permissions</string>
+    <string name="onboarding_step2_body" formatted="false">Every permission is optional and stays 100% on your device. Enable only the triggers you want:</string>
+    <string name="onboarding_perm_usage_desc">Detects the currently open app for per-app pixel rules.</string>
+    <string name="onboarding_perm_notif_desc" formatted="false">5s app notifications, live download %, and active media app logo. Never reads message text.</string>
+    <string name="onboarding_perm_typing_desc">Shows the \"...\" typing bubble while typing. Never reads passwords or text content.</string>
+    <string name="onboarding_perm_audio_desc">Syncs equalizer bars to output audio (never records room audio). Rhythm fallback works without it.</string>
+
+    <string name="onboarding_step3_title">Live Mode &amp; Background</string>
+    <string name="onboarding_step3_body">Activate Live Mode for instant state/app updates, or add OWogGlyph in Nothing Glyph Toys for AOD &amp; back-button switching.</string>
+    <string name="onboarding_battery_opt_btn">Disable Battery Optimization (Recommended)</string>
+    <string name="onboarding_battery_opt_hint">Prevents Android from pausing Live Mode in the background.</string>
+
+    <string name="onboarding_step4_title">You\'re All Set!</string>
+    <string name="onboarding_step4_body">Pick animations per state, draw your own 25×25 pixel art in the Editor, or share packs with friends. You can revisit this guide anytime from the States tab.</string>
+
+    <!-- Triggers -->
+    <string name="trigger_in_call_title">In Call / Talking</string>
+    <string name="trigger_in_call_sub">During phone, WhatsApp, or Discord voice calls</string>
+    <string name="trigger_app_notif_title">App Notification (5s)</string>
+    <string name="trigger_app_notif_sub">Lights up for 5 seconds when a chosen app notifies</string>
+    <string name="trigger_downloading_title" formatted="false">Downloading (% Bar)</string>
+    <string name="trigger_downloading_sub">Live percentage and filling bar during file/app downloads</string>
+    <string name="trigger_typing_title">Typing</string>
+    <string name="trigger_typing_sub">While typing on the keyboard (optional accessibility)</string>
+    <string name="trigger_music_title">Audio / Music Playing</string>
+    <string name="trigger_music_sub">Active app logo in center with live vertical equalizer bars</string>
+    <string name="trigger_app_fg_title">Foreground App</string>
+    <string name="trigger_app_fg_sub">While a chosen app is open on screen</string>
+    <string name="trigger_charging_title">Charging</string>
+    <string name="trigger_charging_sub" formatted="false">Real battery % and synced charging bar while plugged in</string>
+    <string name="trigger_dnd_title">Night / Do Not Disturb</string>
+    <string name="trigger_dnd_sub">While Do Not Disturb mode is active</string>
+    <string name="trigger_screen_off_title">Screen Off (AOD)</string>
+    <string name="trigger_screen_off_sub">While the phone is locked / screen is off</string>
+    <string name="trigger_screen_on_title">Screen On (Idle)</string>
+    <string name="trigger_screen_on_sub">Default when screen is on and no other rule matches</string>
+
+    <!-- Preset categories -->
+    <string name="cat_screen_on">Screen On</string>
+    <string name="cat_screen_off">Screen Off</string>
+    <string name="cat_call">Call</string>
+    <string name="cat_typing">Typing</string>
+    <string name="cat_download">Download</string>
+    <string name="cat_app">App</string>
+    <string name="cat_bank">Finance</string>
+    <string name="cat_music">Audio</string>
+    <string name="cat_notif">Alert</string>
+    <string name="cat_charging">Charging</string>
+    <string name="cat_night">Night</string>
+    <string name="cat_fun">Fun</string>
+    <string name="cat_game">Game</string>
+    <string name="cat_camera">Camera</string>
+    <string name="cat_text">Text</string>
+    <string name="cat_custom">Custom</string>
+
+    <!-- Built-in preset names & descriptions -->
+    <string name="preset_awake_eyes_name">Awake Eyes</string>
+    <string name="preset_awake_eyes_desc">Expressive eyes looking around and blinking while idle</string>
+    <string name="preset_sleeping_eyes_name">Sleeping Eyes</string>
+    <string name="preset_sleeping_eyes_desc">Calm, low-battery sleeping animation for screen off / AOD</string>
+    <string name="preset_phone_call_name">Phone Call</string>
+    <string name="preset_phone_call_desc">Pixel person holding a phone with animated talking waves</string>
+    <string name="preset_typing_name">Typing (…)</string>
+    <string name="preset_typing_desc">Clean speech bubble with 3 smoothly waving dots while typing</string>
+    <string name="preset_downloading_name" formatted="false">Live Download (% Bar)</string>
+    <string name="preset_downloading_desc">Shows real-time download percentage and filling progress bar</string>
+    <string name="preset_instagram_name">Instagram Camera</string>
+    <string name="preset_instagram_desc">Glowing pixel camera lens and flash sparkle for Instagram</string>
+    <string name="preset_whatsapp_name">WhatsApp Bubble</string>
+    <string name="preset_whatsapp_desc">Speech bubble with ringing pixel handset for WhatsApp</string>
+    <string name="preset_telegram_name">Telegram Plane</string>
+    <string name="preset_telegram_desc">Gliding pixel paper airplane with star trail for Telegram</string>
+    <string name="preset_money_name">Spinning Coin</string>
+    <string name="preset_money_desc">Spinning pixel coin with sparkles for banking &amp; finance apps</string>
+    <string name="preset_youtube_name">YouTube Play</string>
+    <string name="preset_youtube_desc">Pulsing Play triangle inside rounded screen bezel for YouTube</string>
+    <string name="preset_spotify_name">Spotify Waves</string>
+    <string name="preset_spotify_desc">Three curved sound arcs rippling outward for Spotify</string>
+    <string name="preset_mail_name">Mail Envelope</string>
+    <string name="preset_mail_desc">Pixel envelope popping open with a glowing letter for email alerts</string>
+    <string name="preset_plasma_battery_name" formatted="false">Live Battery (% Charge)</string>
+    <string name="preset_plasma_battery_desc">Real battery percentage and synced filling battery bar while charging</string>
+    <string name="preset_equalizer_name">Live Audio Equalizer</string>
+    <string name="preset_equalizer_desc">Active app logo in center with vertical rising/falling equalizer bars</string>
+    <string name="preset_starfield_name">Night Stars</string>
+    <string name="preset_starfield_desc">Crescent moon and twinkling stars for Night &amp; DND mode</string>
+    <string name="preset_owog_pulse_name">OWog Pulse</string>
+    <string name="preset_owog_pulse_desc">Expanding ring wave with compact OWOG emblem</string>
+    <string name="preset_heartbeat_name">Heartbeat</string>
+    <string name="preset_heartbeat_desc">Soft pulsing pixel heart for special alerts</string>
+    <string name="preset_radar_name">Radar Sweep</string>
+    <string name="preset_radar_desc">Rotating radar scanner for notifications</string>
+    <string name="preset_matrix_rain_name">Digital Rain</string>
+    <string name="preset_matrix_rain_desc">Falling pixel drops inspired by the Matrix</string>
+    <string name="preset_cyber_cat_name">Cyber Cat</string>
+    <string name="preset_cyber_cat_desc">Playful blinking pixel cat face</string>
+    <string name="preset_game_invader_name">Pixel Invader</string>
+    <string name="preset_game_invader_desc">Classic retro arcade invader for gaming apps</string>
+    <string name="preset_camera_shutter_name">Camera Shutter</string>
+    <string name="preset_camera_shutter_desc">Expanding aperture ring for camera apps</string>
+    <string name="preset_mini_text_name">Mini Text: OWOG</string>
+    <string name="preset_mini_text_desc">Compact 3×5 crisp pixel text sample</string>
 </resources>

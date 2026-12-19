@@ -1,22 +1,16 @@
 package dev.owog.glyph.ui
 
 import android.Manifest
-import android.app.AppOpsManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.net.Uri
-import android.os.Process
 import android.provider.Settings
 import android.widget.Toast
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -92,13 +86,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import dev.owog.glyph.R
 import dev.owog.glyph.core.AudioGlyphRenderer
 import dev.owog.glyph.core.AudioWaveMode
 import dev.owog.glyph.core.GlyphAnimation
@@ -108,6 +108,7 @@ import dev.owog.glyph.core.GlyphTrigger
 import dev.owog.glyph.core.MatrixGeometry
 import dev.owog.glyph.core.PixelFont
 import dev.owog.glyph.core.PixelFontSize
+import dev.owog.glyph.data.GlyphAppState
 import dev.owog.glyph.data.GlyphRepository
 import dev.owog.glyph.service.GlyphHardwareBridge
 import dev.owog.glyph.service.GlyphRuntimeCoordinator
@@ -117,11 +118,11 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 
-private enum class MainTab(val label: String) {
-    STATES("Durumlar"),
-    APPS("Uygulamalar"),
-    EDITOR("Editör"),
-    GALLERY("Galeri"),
+private enum class MainTab(@StringRes val labelRes: Int) {
+    STATES(R.string.tab_states),
+    APPS(R.string.tab_apps),
+    EDITOR(R.string.tab_editor),
+    GALLERY(R.string.tab_gallery),
 }
 
 @Composable
@@ -129,6 +130,17 @@ fun OwogGlyphApp() {
     val appState by GlyphRepository.state.collectAsState()
     var activeTab by remember { mutableStateOf(MainTab.STATES) }
     var editingAnimation by remember { mutableStateOf<GlyphAnimation?>(null) }
+    var forceShowOnboarding by remember { mutableStateOf(false) }
+
+    if (!appState.data.onboardingCompleted || forceShowOnboarding) {
+        OnboardingScreen(
+            onFinished = {
+                GlyphRepository.setOnboardingCompleted(true)
+                forceShowOnboarding = false
+            },
+        )
+        return
+    }
 
     Scaffold(
         containerColor = NothingColors.Bg,
@@ -138,6 +150,7 @@ fun OwogGlyphApp() {
                 contentColor = NothingColors.TextPrimary,
             ) {
                 MainTab.entries.forEach { tab ->
+                    val label = stringResource(tab.labelRes)
                     val icon = when (tab) {
                         MainTab.STATES -> Icons.Default.Tune
                         MainTab.APPS -> Icons.Default.Apps
@@ -147,8 +160,8 @@ fun OwogGlyphApp() {
                     NavigationBarItem(
                         selected = activeTab == tab,
                         onClick = { activeTab = tab },
-                        icon = { Icon(icon, contentDescription = tab.label) },
-                        label = { Text(tab.label, fontSize = 11.sp) },
+                        icon = { Icon(icon, contentDescription = label) },
+                        label = { Text(label, fontSize = 11.sp) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = NothingColors.Red,
                             selectedTextColor = NothingColors.TextPrimary,
@@ -168,7 +181,10 @@ fun OwogGlyphApp() {
                 .background(NothingColors.Bg),
         ) {
             when (activeTab) {
-                MainTab.STATES -> StatesScreen(appState = appState)
+                MainTab.STATES -> StatesScreen(
+                    appState = appState,
+                    onOpenSetupGuide = { forceShowOnboarding = true },
+                )
                 MainTab.APPS -> AppRulesScreen(appState = appState)
                 MainTab.EDITOR -> EditorScreen(
                     initialAnimation = editingAnimation,
@@ -191,7 +207,10 @@ fun OwogGlyphApp() {
 }
 
 @Composable
-private fun StatesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
+private fun StatesScreen(
+    appState: GlyphAppState,
+    onOpenSetupGuide: () -> Unit,
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var pickerTrigger by remember { mutableStateOf<GlyphTrigger?>(null) }
@@ -211,13 +230,9 @@ private fun StatesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
         permRefreshTick++
         if (granted) {
             GlyphRepository.setAudioWaveMode(AudioWaveMode.AUTO_SYNC)
-            Toast.makeText(context, "Gerçek ses senkronu aktif!", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.toast_audio_sync_enabled), Toast.LENGTH_SHORT).show()
         } else {
-            Toast.makeText(
-                context,
-                "Mikrofon izni verilmedi — ritmik dalga yedeği kullanılacak",
-                Toast.LENGTH_LONG,
-            ).show()
+            Toast.makeText(context, context.getString(R.string.toast_audio_sync_denied), Toast.LENGTH_LONG).show()
         }
     }
 
@@ -238,7 +253,7 @@ private fun StatesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
     val youtubeWavePreview = remember {
         GlyphAnimation(
             id = "preview_yt_wave",
-            name = "YouTube Ses Dalgası",
+            name = "YouTube",
             frames = (0 until 12).map { tick ->
                 AudioGlyphRenderer.renderAudioWaveFrame(
                     packageName = "com.google.android.youtube",
@@ -279,19 +294,30 @@ private fun StatesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "OWogGlyph",
+                        text = stringResource(R.string.app_name),
                         color = NothingColors.TextPrimary,
                         fontSize = 24.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
                     )
                     Text(
-                        text = "Rootsuz • 25×25 Glyph Matrix Studio",
+                        text = stringResource(R.string.app_subtitle),
                         color = NothingColors.TextMuted,
                         fontSize = 12.sp,
                     )
+                    TextButton(
+                        onClick = onOpenSetupGuide,
+                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.setup_guide_button),
+                            color = NothingColors.Red,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                    }
                 }
                 AnimatedGlyphPreview(
                     animation = previewAnim,
@@ -300,7 +326,7 @@ private fun StatesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
             }
         }
 
-        // Control card: Live monitor + Glyph Toys manager + Brightness
+        // Control card: Live monitor + Boot auto-start + Brightness + Glyph Toys
         item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = NothingColors.Surface),
@@ -314,17 +340,15 @@ private fun StatesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                "Canlı Durum & Uygulama Modu",
+                                stringResource(R.string.live_mode_title),
                                 color = NothingColors.TextPrimary,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
-                                if (toyBound && liveRunning) {
-                                    "Canlı Mod aktif — Glyph Toy çakışması otomatik engelleniyor"
-                                } else if (toyBound) {
-                                    "Glyph Toy bağlı — sürekli canlı takip için bunu da açabilirsin"
-                                } else {
-                                    "Açık uygulamaya, şarja ve müziğe göre arka LED'i otomatik değiştirir"
+                                text = when {
+                                    toyBound && liveRunning -> stringResource(R.string.live_mode_desc_toy_active)
+                                    toyBound -> stringResource(R.string.live_mode_desc_toy_bound)
+                                    else -> stringResource(R.string.live_mode_desc_default)
                                 },
                                 color = if (toyBound) Color(0xFF4ADE80) else NothingColors.TextMuted,
                                 fontSize = 12.sp,
@@ -354,14 +378,42 @@ private fun StatesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
                         )
                     }
 
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.auto_start_boot_title),
+                                color = NothingColors.TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                stringResource(R.string.auto_start_boot_desc),
+                                color = NothingColors.TextMuted,
+                                fontSize = 11.sp,
+                            )
+                        }
+                        Switch(
+                            checked = appState.data.autoStartOnBoot,
+                            onCheckedChange = { GlyphRepository.setAutoStartOnBoot(it) },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = NothingColors.Red,
+                            ),
+                        )
+                    }
+
                     Column {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text("LED Parlaklığı", color = NothingColors.TextPrimary, fontSize = 13.sp)
+                            Text(stringResource(R.string.led_brightness), color = NothingColors.TextPrimary, fontSize = 13.sp)
                             Text(
-                                "%${appState.data.masterBrightnessPercent}",
+                                "${appState.data.masterBrightnessPercent}%",
                                 color = NothingColors.Red,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 13.sp,
@@ -384,13 +436,13 @@ private fun StatesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
                         colors = ButtonDefaults.buttonColors(containerColor = NothingColors.Red),
                         shape = RoundedCornerShape(12.dp),
                     ) {
-                        Text("Glyph Toys Yöneticisini Aç (AOD & Tuş)", color = Color.White)
+                        Text(stringResource(R.string.open_toys_manager), color = Color.White)
                     }
                 }
             }
         }
 
-        // Audio wave mode selector card (center app logo + live or synthetic wave)
+        // Audio equalizer mode selector card
         item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = NothingColors.Surface),
@@ -404,13 +456,13 @@ private fun StatesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                "Ses Dalgası & Uygulama Logosu",
+                                stringResource(R.string.audio_card_title),
                                 color = NothingColors.TextPrimary,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 14.sp,
                             )
                             Text(
-                                "Ses çalan uygulamanın logosu ortada, kenarlarda dalga (YouTube, Spotify, tüm uygulamalar)",
+                                stringResource(R.string.audio_card_desc),
                                 color = NothingColors.TextMuted,
                                 fontSize = 11.sp,
                             )
@@ -431,7 +483,7 @@ private fun StatesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
                                     recordAudioLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                 }
                             },
-                            label = { Text("Gerçek Ses Senkronu", fontSize = 11.sp) },
+                            label = { Text(stringResource(R.string.audio_mode_sync), fontSize = 11.sp) },
                             modifier = Modifier.weight(1f),
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = NothingColors.Red,
@@ -441,7 +493,7 @@ private fun StatesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
                         FilterChip(
                             selected = appState.data.audioWaveMode == AudioWaveMode.SYNTHETIC,
                             onClick = { GlyphRepository.setAudioWaveMode(AudioWaveMode.SYNTHETIC) },
-                            label = { Text("İzinsiz Ritmik Dalga", fontSize = 11.sp) },
+                            label = { Text(stringResource(R.string.audio_mode_synthetic), fontSize = 11.sp) },
                             modifier = Modifier.weight(1f),
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = NothingColors.Red,
@@ -452,11 +504,11 @@ private fun StatesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
 
                     val modeHint = when {
                         appState.data.audioWaveMode == AudioWaveMode.SYNTHETIC ->
-                            "Mikrofon izni kapalı, yeşil nokta çıkmaz; ses düzeyine duyarlı akıcı kenar dalgası."
+                            stringResource(R.string.audio_hint_synthetic)
                         hasAudio ->
-                            "Canlı ses şiddeti aktif (ses durunca kapanır, DRM/sessiz akışta ritmik moda düşer)."
+                            stringResource(R.string.audio_hint_sync_ready)
                         else ->
-                            "Gerçek senkron için mikrofon izni gerekli (ortam dinlemez); izin yoksa ritmik dalga çalışır."
+                            stringResource(R.string.audio_hint_sync_needs_perm)
                     }
                     Text(
                         text = modeHint,
@@ -475,13 +527,13 @@ private fun StatesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                "Ekran Kapalıyken de Göster",
+                                stringResource(R.string.audio_screen_off_title),
                                 color = NothingColors.TextPrimary,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium,
                             )
                             Text(
-                                "Müzik/video arka planda çalarken düşük parlaklık & pil dostu hızla devam eder",
+                                stringResource(R.string.audio_screen_off_desc),
                                 color = NothingColors.TextMuted,
                                 fontSize = 11.sp,
                             )
@@ -507,7 +559,7 @@ private fun StatesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "İsteğe Bağlı İzinler (Root Gerekmez)",
+                        stringResource(R.string.permissions_title),
                         color = NothingColors.TextPrimary,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp,
@@ -522,7 +574,7 @@ private fun StatesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
                             modifier = Modifier.weight(1f),
                         ) {
                             Text(
-                                if (hasUsage) "Kullanım: Açık" else "Kullanım İzni Ver",
+                                if (hasUsage) stringResource(R.string.perm_usage_on) else stringResource(R.string.perm_usage_off),
                                 fontSize = 11.sp,
                                 color = if (hasUsage) Color(0xFF4ADE80) else NothingColors.TextPrimary,
                             )
@@ -536,7 +588,7 @@ private fun StatesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
                             modifier = Modifier.weight(1f),
                         ) {
                             Text(
-                                if (hasNotif) "Bildirim & Medya: Açık" else "Bildirim & Medya",
+                                if (hasNotif) stringResource(R.string.perm_notif_on) else stringResource(R.string.perm_notif_off),
                                 fontSize = 11.sp,
                                 color = if (hasNotif) Color(0xFF4ADE80) else NothingColors.TextPrimary,
                             )
@@ -552,7 +604,7 @@ private fun StatesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
                             modifier = Modifier.weight(1f),
                         ) {
                             Text(
-                                if (hasTyping) "Yazma: Açık" else "Yazma İzni",
+                                if (hasTyping) stringResource(R.string.perm_typing_on) else stringResource(R.string.perm_typing_off),
                                 fontSize = 11.sp,
                                 color = if (hasTyping) Color(0xFF4ADE80) else NothingColors.TextPrimary,
                             )
@@ -564,7 +616,7 @@ private fun StatesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
                             modifier = Modifier.weight(1f),
                         ) {
                             Text(
-                                if (hasAudio) "Ses Senkronu: Açık" else "Ses Senkronu İzni",
+                                if (hasAudio) stringResource(R.string.perm_audio_on) else stringResource(R.string.perm_audio_off),
                                 fontSize = 11.sp,
                                 color = if (hasAudio) Color(0xFF4ADE80) else NothingColors.TextPrimary,
                             )
@@ -576,7 +628,7 @@ private fun StatesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
 
         item {
             Text(
-                "DURUMA GÖRE PİKSEL KURALLARI",
+                stringResource(R.string.section_state_rules),
                 color = NothingColors.TextMuted,
                 fontSize = 11.sp,
                 fontFamily = FontFamily.Monospace,
@@ -612,13 +664,13 @@ private fun StatesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(trigger.displayTitleTr, color = NothingColors.TextPrimary, fontWeight = FontWeight.Medium)
+                        Text(trigger.localizedTitle(), color = NothingColors.TextPrimary, fontWeight = FontWeight.Medium)
                         Text(
-                            anim?.name ?: "Seçilmedi (dokunup seç)",
+                            anim?.localizedName() ?: stringResource(R.string.not_selected_tap),
                             color = NothingColors.Red,
                             fontSize = 12.sp,
                         )
-                        Text(trigger.subtitleTr, color = NothingColors.TextMuted, fontSize = 11.sp)
+                        Text(trigger.localizedSubtitle(), color = NothingColors.TextMuted, fontSize = 11.sp)
                     }
                     Switch(
                         checked = rule?.enabled == true,
@@ -635,7 +687,7 @@ private fun StatesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
 
     pickerTrigger?.let { trig ->
         AnimationPickerDialog(
-            title = "${trig.displayTitleTr} için animasyon seç",
+            title = stringResource(R.string.pick_anim_for_trigger, trig.localizedTitle()),
             animations = appState.allAnimations,
             onDismiss = { pickerTrigger = null },
             onSelected = { anim ->
@@ -647,7 +699,7 @@ private fun StatesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
 }
 
 @Composable
-private fun AppRulesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
+private fun AppRulesScreen(appState: GlyphAppState) {
     val context = LocalContext.current
     var search by remember { mutableStateOf("") }
     var selectedTrigger by remember { mutableStateOf(GlyphTrigger.APP_FOREGROUND) }
@@ -688,14 +740,14 @@ private fun AppRulesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
-            "Uygulama Bazlı Pikseller",
+            stringResource(R.string.apps_title),
             color = NothingColors.TextPrimary,
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace,
         )
         Text(
-            "Seçtiğin uygulama açıkken veya bildirim attığında özel piksel animasyonun yanar.",
+            stringResource(R.string.apps_subtitle),
             color = NothingColors.TextMuted,
             fontSize = 12.sp,
         )
@@ -704,7 +756,7 @@ private fun AppRulesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
             FilterChip(
                 selected = selectedTrigger == GlyphTrigger.APP_FOREGROUND,
                 onClick = { selectedTrigger = GlyphTrigger.APP_FOREGROUND },
-                label = { Text("Uygulama Açıkken") },
+                label = { Text(stringResource(R.string.chip_app_foreground)) },
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = NothingColors.Red,
                     selectedLabelColor = Color.White,
@@ -713,7 +765,7 @@ private fun AppRulesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
             FilterChip(
                 selected = selectedTrigger == GlyphTrigger.APP_NOTIFICATION,
                 onClick = { selectedTrigger = GlyphTrigger.APP_NOTIFICATION },
-                label = { Text("Bildirim Gelince") },
+                label = { Text(stringResource(R.string.chip_app_notification)) },
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = NothingColors.Red,
                     selectedLabelColor = Color.White,
@@ -724,7 +776,7 @@ private fun AppRulesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
         OutlinedTextField(
             value = search,
             onValueChange = { search = it },
-            placeholder = { Text("Uygulama ara (Instagram, WhatsApp, Spotify...)", fontSize = 13.sp) },
+            placeholder = { Text(stringResource(R.string.apps_search_placeholder), fontSize = 13.sp) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -736,7 +788,7 @@ private fun AppRulesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
             if (appRules.isNotEmpty() && search.isBlank()) {
                 item {
                     Text(
-                        "AKTİF UYGULAMA KURALLARI (${appRules.size})",
+                        stringResource(R.string.section_active_app_rules, appRules.size),
                         color = NothingColors.Red,
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
@@ -767,13 +819,17 @@ private fun AppRulesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    "${rule.trigger.displayTitleTr} → ${anim?.name ?: "?"}",
+                                    "${rule.trigger.localizedTitle()} → ${anim?.localizedName() ?: "?"}",
                                     color = NothingColors.TextMuted,
                                     fontSize = 11.sp,
                                 )
                             }
                             IconButton(onClick = { GlyphRepository.removeRule(rule.id) }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Sil", tint = NothingColors.TextMuted)
+                                Icon(
+                                    Icons.Default.Delete,
+                                    contentDescription = stringResource(R.string.action_delete),
+                                    tint = NothingColors.TextMuted,
+                                )
                             }
                         }
                     }
@@ -782,7 +838,11 @@ private fun AppRulesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
 
             item {
                 Text(
-                    if (loadingApps) "YÜKLÜ UYGULAMALAR YÜKLENİYOR..." else "YÜKLÜ UYGULAMALAR (${filteredApps.size})",
+                    if (loadingApps) {
+                        stringResource(R.string.section_loading_apps)
+                    } else {
+                        stringResource(R.string.section_installed_apps, filteredApps.size)
+                    },
                     color = NothingColors.TextMuted,
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
@@ -811,7 +871,7 @@ private fun AppRulesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
                             Text(pkg, color = NothingColors.TextMuted, fontSize = 10.sp)
                         }
                         Text(
-                            text = anim?.name ?: "+ Animasyon Ata",
+                            text = anim?.localizedName() ?: stringResource(R.string.assign_animation_cta),
                             color = if (anim != null) NothingColors.Red else NothingColors.TextMuted,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
@@ -824,7 +884,7 @@ private fun AppRulesScreen(appState: dev.owog.glyph.data.GlyphAppState) {
 
     pickingApp?.let { (pkg, label) ->
         AnimationPickerDialog(
-            title = "$label (${selectedTrigger.displayTitleTr})",
+            title = "$label (${selectedTrigger.localizedTitle()})",
             animations = appState.allAnimations,
             onDismiss = { pickingApp = null },
             onSelected = { anim ->
@@ -843,6 +903,9 @@ private fun EditorScreen(
     onSaved: () -> Unit,
 ) {
     val context = LocalContext.current
+    val defaultName = stringResource(R.string.editor_default_name)
+    val initialLocalizedName = initialAnimation?.localizedName()
+
     var animId by remember(initialAnimation?.id) {
         mutableStateOf(
             if (initialAnimation != null && !initialAnimation.builtIn) initialAnimation.id
@@ -852,8 +915,11 @@ private fun EditorScreen(
     var name by remember(initialAnimation?.id) {
         mutableStateOf(
             when {
-                initialAnimation == null -> "Yeni Piksel"
-                initialAnimation.builtIn -> "${initialAnimation.name} (Kopya)"
+                initialAnimation == null -> defaultName
+                initialAnimation.builtIn -> context.getString(
+                    R.string.editor_copy_suffix,
+                    initialLocalizedName ?: initialAnimation.name,
+                )
                 else -> initialAnimation.name
             },
         )
@@ -900,11 +966,19 @@ private fun EditorScreen(
                         updated[safeIdx] = importedFrame
                         frames = updated
                         if (liveOnHardware) previewBridge.renderFrame(importedFrame, masterBrightness)
-                        Toast.makeText(context, "Görsel 25×25 piksele dönüştürüldü", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.editor_image_imported_toast),
+                            Toast.LENGTH_SHORT,
+                        ).show()
                     }
                 }
             }.onFailure {
-                Toast.makeText(context, "Görsel okunamadı: ${it.message}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.editor_image_error_toast, it.message.orEmpty()),
+                    Toast.LENGTH_SHORT,
+                ).show()
             }
         }
     }
@@ -922,7 +996,7 @@ private fun EditorScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                "25×25 Piksel Editör",
+                stringResource(R.string.editor_title),
                 color = NothingColors.TextPrimary,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
@@ -932,7 +1006,13 @@ private fun EditorScreen(
                 FilterChip(
                     selected = liveOnHardware,
                     onClick = { liveOnHardware = !liveOnHardware },
-                    label = { Text(if (liveOnHardware) "LED Canlı" else "LED Test", fontSize = 11.sp) },
+                    label = {
+                        Text(
+                            if (liveOnHardware) stringResource(R.string.editor_led_live)
+                            else stringResource(R.string.editor_led_test),
+                            fontSize = 11.sp,
+                        )
+                    },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = NothingColors.Red,
                         selectedLabelColor = Color.White,
@@ -942,13 +1022,17 @@ private fun EditorScreen(
                     onClick = {
                         val saved = GlyphAnimation(
                             id = animId,
-                            name = name.ifBlank { "Özel Piksel" },
-                            description = "Editörde oluşturuldu (${frames.size} kare)",
+                            name = name.ifBlank { defaultName },
+                            description = context.getString(R.string.editor_saved_desc, frames.size),
                             frames = frames,
                             builtIn = false,
                         )
                         GlyphRepository.saveCustomAnimation(saved)
-                        Toast.makeText(context, "Kaydedildi: ${saved.name}", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.editor_saved_toast, saved.name),
+                            Toast.LENGTH_SHORT,
+                        ).show()
                         onSaved()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = NothingColors.Red),
@@ -956,7 +1040,7 @@ private fun EditorScreen(
                 ) {
                     Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Kaydet", fontSize = 12.sp)
+                    Text(stringResource(R.string.editor_save), fontSize = 12.sp)
                 }
             }
         }
@@ -964,12 +1048,11 @@ private fun EditorScreen(
         OutlinedTextField(
             value = name,
             onValueChange = { name = it },
-            label = { Text("Animasyon Adı") },
+            label = { Text(stringResource(R.string.editor_anim_name)) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
 
-        // Main circular 25x25 editor canvas
         Box(
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center,
@@ -1002,7 +1085,12 @@ private fun EditorScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val tones = listOf(0 to "Silgi", 75 to "Kısık", 160 to "Orta", 255 to "Tam")
+            val tones = listOf(
+                0 to stringResource(R.string.brush_erase),
+                75 to stringResource(R.string.brush_low),
+                160 to stringResource(R.string.brush_mid),
+                255 to stringResource(R.string.brush_full),
+            )
             tones.forEach { (level, label) ->
                 FilterChip(
                     selected = brushBrightness == level,
@@ -1031,17 +1119,20 @@ private fun EditorScreen(
                     modifier = Modifier.size(16.dp),
                 )
                 Spacer(Modifier.width(4.dp))
-                Text(if (isPlaying) "Durdur" else "Oynat", fontSize = 12.sp)
+                Text(
+                    if (isPlaying) stringResource(R.string.tool_stop) else stringResource(R.string.tool_play),
+                    fontSize = 12.sp,
+                )
             }
             OutlinedButton(onClick = { showTextDialog = true }) {
                 Icon(Icons.Default.TextFields, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Mini Yazı", fontSize = 12.sp)
+                Text(stringResource(R.string.tool_mini_text), fontSize = 12.sp)
             }
             OutlinedButton(onClick = { imagePicker.launch("image/*") }) {
                 Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Resimden Al", fontSize = 12.sp)
+                Text(stringResource(R.string.tool_from_image), fontSize = 12.sp)
             }
             OutlinedButton(onClick = {
                 val updated = frames.toMutableList()
@@ -1050,7 +1141,7 @@ private fun EditorScreen(
             }) {
                 Icon(Icons.Default.Flip, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Aynala", fontSize = 12.sp)
+                Text(stringResource(R.string.tool_mirror), fontSize = 12.sp)
             }
             OutlinedButton(onClick = {
                 val updated = frames.toMutableList()
@@ -1059,14 +1150,14 @@ private fun EditorScreen(
             }) {
                 Icon(Icons.Default.InvertColors, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Tersle", fontSize = 12.sp)
+                Text(stringResource(R.string.tool_invert), fontSize = 12.sp)
             }
             OutlinedButton(onClick = {
                 val updated = frames.toMutableList()
                 updated[safeIdx] = GlyphFrame(MatrixGeometry.emptyPixels(), currentFrame.durationMs)
                 frames = updated
             }) {
-                Text("Temizle", fontSize = 12.sp)
+                Text(stringResource(R.string.tool_clear), fontSize = 12.sp)
             }
         }
 
@@ -1082,7 +1173,7 @@ private fun EditorScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        "Kareler (${safeIdx + 1}/${frames.size}) • ${currentFrame.durationMs} ms",
+                        stringResource(R.string.editor_frames_header, safeIdx + 1, frames.size, currentFrame.durationMs),
                         color = NothingColors.TextPrimary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
@@ -1094,7 +1185,11 @@ private fun EditorScreen(
                             frames = updated
                             selectedFrameIdx = safeIdx + 1
                         }) {
-                            Icon(Icons.Default.ContentCopy, contentDescription = "Kopyala", tint = NothingColors.TextPrimary)
+                            Icon(
+                                Icons.Default.ContentCopy,
+                                contentDescription = stringResource(R.string.cd_duplicate_frame),
+                                tint = NothingColors.TextPrimary,
+                            )
                         }
                         IconButton(onClick = {
                             val updated = frames.toMutableList()
@@ -1102,7 +1197,11 @@ private fun EditorScreen(
                             frames = updated
                             selectedFrameIdx = safeIdx + 1
                         }) {
-                            Icon(Icons.Default.Add, contentDescription = "Yeni Kare", tint = NothingColors.Red)
+                            Icon(
+                                Icons.Default.Add,
+                                contentDescription = stringResource(R.string.cd_add_frame),
+                                tint = NothingColors.Red,
+                            )
                         }
                         if (frames.size > 1) {
                             IconButton(onClick = {
@@ -1111,7 +1210,11 @@ private fun EditorScreen(
                                 frames = updated
                                 selectedFrameIdx = (safeIdx - 1).coerceAtLeast(0)
                             }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Kare Sil", tint = NothingColors.TextMuted)
+                                Icon(
+                                    Icons.Default.Delete,
+                                    contentDescription = stringResource(R.string.cd_delete_frame),
+                                    tint = NothingColors.TextMuted,
+                                )
                             }
                         }
                     }
@@ -1178,6 +1281,7 @@ private fun CompactTextGeneratorDialog(
     onDismiss: () -> Unit,
     onGenerated: (GlyphAnimation) -> Unit,
 ) {
+    val context = LocalContext.current
     var text by remember { mutableStateOf("OWOG") }
     var fontSize by remember { mutableStateOf(PixelFontSize.MICRO_3X5) }
     var border by remember { mutableStateOf(true) }
@@ -1185,31 +1289,31 @@ private fun CompactTextGeneratorDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = NothingColors.Surface,
-        title = { Text("Küçük Piksel Yazı Oluştur", color = NothingColors.TextPrimary) },
+        title = { Text(stringResource(R.string.text_dialog_title), color = NothingColors.TextPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
-                    label = { Text("Metin (Türkçe destekli)") },
+                    label = { Text(stringResource(R.string.text_dialog_label)) },
                     singleLine = true,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = fontSize == PixelFontSize.MICRO_3X5,
                         onClick = { fontSize = PixelFontSize.MICRO_3X5 },
-                        label = { Text("Mini 3×5 (Önerilen)") },
+                        label = { Text(stringResource(R.string.text_font_3x5)) },
                     )
                     FilterChip(
                         selected = fontSize == PixelFontSize.CRISP_5X7,
                         onClick = { fontSize = PixelFontSize.CRISP_5X7 },
-                        label = { Text("Orta 5×7") },
+                        label = { Text(stringResource(R.string.text_font_5x7)) },
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Switch(checked = border, onCheckedChange = { border = it })
                     Spacer(Modifier.width(8.dp))
-                    Text("İnce çerçeve çizgisi", color = NothingColors.TextMuted, fontSize = 13.sp)
+                    Text(stringResource(R.string.text_subtle_border), color = NothingColors.TextMuted, fontSize = 13.sp)
                 }
             }
         },
@@ -1218,7 +1322,7 @@ private fun CompactTextGeneratorDialog(
                 onClick = {
                     val anim = PixelFont.buildTextAnimation(
                         id = "txt_${UUID.randomUUID().toString().take(8)}",
-                        name = "Yazı: ${text.take(14)}",
+                        name = context.getString(R.string.text_prefix, text.take(14)),
                         text = text,
                         size = fontSize,
                         withSubtleBorder = border,
@@ -1226,17 +1330,17 @@ private fun CompactTextGeneratorDialog(
                     onGenerated(anim)
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = NothingColors.Red),
-            ) { Text("Oluştur") }
+            ) { Text(stringResource(R.string.action_create)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("İptal") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
         },
     )
 }
 
 @Composable
 private fun GalleryScreen(
-    appState: dev.owog.glyph.data.GlyphAppState,
+    appState: GlyphAppState,
     onEditAnimation: (GlyphAnimation) -> Unit,
 ) {
     val context = LocalContext.current
@@ -1247,11 +1351,19 @@ private fun GalleryScreen(
         if (uri != null) {
             runCatching {
                 val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                    ?: error("Dosya okunamadı")
+                    ?: error(context.getString(R.string.gallery_file_read_error))
                 GlyphRepository.importAnimations(raw).onSuccess { count ->
-                    Toast.makeText(context, "$count animasyon içe aktarıldı!", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.gallery_import_success_toast, count),
+                        Toast.LENGTH_SHORT,
+                    ).show()
                 }.onFailure { err ->
-                    Toast.makeText(context, "Geçersiz dosya: ${err.message}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.gallery_import_invalid_toast, err.message.orEmpty()),
+                        Toast.LENGTH_LONG,
+                    ).show()
                 }
             }
         }
@@ -1269,14 +1381,14 @@ private fun GalleryScreen(
             ) {
                 Column {
                     Text(
-                        "Galeri & Paylaşım",
+                        stringResource(R.string.gallery_title),
                         color = NothingColors.TextPrimary,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
                     )
                     Text(
-                        "${appState.allAnimations.size} animasyon • .owogglyph.json uyumlu",
+                        stringResource(R.string.gallery_subtitle, appState.allAnimations.size),
                         color = NothingColors.TextMuted,
                         fontSize = 12.sp,
                     )
@@ -1292,29 +1404,32 @@ private fun GalleryScreen(
                 ) {
                     Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Dosyadan Al", fontSize = 12.sp)
+                    Text(stringResource(R.string.gallery_import_file), fontSize = 12.sp)
                 }
                 OutlinedButton(
                     onClick = { showPasteImport = true },
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text("JSON Yapıştır", fontSize = 12.sp)
+                    Text(stringResource(R.string.gallery_paste_json), fontSize = 12.sp)
                 }
                 OutlinedButton(
                     onClick = {
                         val json = GlyphCodec.encodeBundle(appState.allAnimations)
-                        shareJsonFile(context, "owogglyph_paket.owogglyph.json", json)
+                        shareJsonFile(context, "owogglyph_pack.owogglyph.json", json)
                     },
                     modifier = Modifier.weight(1f),
                 ) {
                     Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Hepsi", fontSize = 12.sp)
+                    Text(stringResource(R.string.gallery_export_all), fontSize = 12.sp)
                 }
             }
         }
 
         items(appState.allAnimations, key = { it.id }) { anim ->
+            val displayName = anim.localizedName()
+            val displayDesc = anim.localizedDescription()
+            val displayCat = anim.localizedCategory()
             Card(
                 colors = CardDefaults.cardColors(containerColor = NothingColors.Surface),
                 shape = RoundedCornerShape(14.dp),
@@ -1328,15 +1443,19 @@ private fun GalleryScreen(
                     AnimatedGlyphPreview(animation = anim, modifier = Modifier.size(58.dp))
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(anim.name, color = NothingColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+                        Text(displayName, color = NothingColors.TextPrimary, fontWeight = FontWeight.SemiBold)
                         Text(
-                            "${anim.category} • ${anim.frames.size} kare" + if (anim.builtIn) " • Hazır" else " • Özel",
+                            if (anim.builtIn) {
+                                stringResource(R.string.gallery_meta_builtin, displayCat, anim.frames.size)
+                            } else {
+                                stringResource(R.string.gallery_meta_custom, displayCat, anim.frames.size)
+                            },
                             color = NothingColors.Red,
                             fontSize = 11.sp,
                         )
-                        if (anim.description.isNotBlank()) {
+                        if (displayDesc.isNotBlank()) {
                             Text(
-                                anim.description,
+                                displayDesc,
                                 color = NothingColors.TextMuted,
                                 fontSize = 11.sp,
                                 maxLines = 2,
@@ -1347,29 +1466,45 @@ private fun GalleryScreen(
                     Column(horizontalAlignment = Alignment.End) {
                         Row {
                             IconButton(onClick = { onEditAnimation(anim) }) {
-                                Icon(Icons.Default.Brush, contentDescription = "Düzenle", tint = NothingColors.TextPrimary)
+                                Icon(
+                                    Icons.Default.Brush,
+                                    contentDescription = stringResource(R.string.cd_edit),
+                                    tint = NothingColors.TextPrimary,
+                                )
                             }
                             IconButton(onClick = {
                                 val json = GlyphCodec.encodeAnimation(anim)
-                                val safeName = anim.name.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "glyph" }
+                                val safeName = displayName.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "glyph" }
                                 shareJsonFile(context, "$safeName.owogglyph.json", json)
                             }) {
-                                Icon(Icons.Default.Share, contentDescription = "Paylaş", tint = NothingColors.Red)
+                                Icon(
+                                    Icons.Default.Share,
+                                    contentDescription = stringResource(R.string.cd_share),
+                                    tint = NothingColors.Red,
+                                )
                             }
                             if (!anim.builtIn) {
                                 IconButton(onClick = { GlyphRepository.deleteCustomAnimation(anim.id) }) {
-                                    Icon(Icons.Default.Delete, contentDescription = "Sil", tint = NothingColors.TextMuted)
+                                    Icon(
+                                        Icons.Default.Delete,
+                                        contentDescription = stringResource(R.string.action_delete),
+                                        tint = NothingColors.TextMuted,
+                                    )
                                 }
                             }
                         }
                         TextButton(
                             onClick = {
                                 clipboard.setText(AnnotatedString(GlyphCodec.encodeAnimation(anim)))
-                                Toast.makeText(context, "JSON panoya kopyalandı", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.gallery_json_copied_toast),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
                             },
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                         ) {
-                            Text("JSON Kopyala", fontSize = 10.sp, color = NothingColors.TextMuted)
+                            Text(stringResource(R.string.gallery_copy_json), fontSize = 10.sp, color = NothingColors.TextMuted)
                         }
                     }
                 }
@@ -1382,12 +1517,12 @@ private fun GalleryScreen(
         AlertDialog(
             onDismissRequest = { showPasteImport = false },
             containerColor = NothingColors.Surface,
-            title = { Text("OWogGlyph JSON İçe Aktar", color = NothingColors.TextPrimary) },
+            title = { Text(stringResource(R.string.gallery_paste_title), color = NothingColors.TextPrimary) },
             text = {
                 OutlinedTextField(
                     value = raw,
                     onValueChange = { raw = it },
-                    label = { Text("Paylaşılan JSON metnini yapıştır") },
+                    label = { Text(stringResource(R.string.gallery_paste_label)) },
                     maxLines = 8,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -1396,17 +1531,25 @@ private fun GalleryScreen(
                 Button(
                     onClick = {
                         GlyphRepository.importAnimations(raw).onSuccess { count ->
-                            Toast.makeText(context, "$count animasyon eklendi!", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.gallery_import_success_toast, count),
+                                Toast.LENGTH_SHORT,
+                            ).show()
                             showPasteImport = false
                         }.onFailure { err ->
-                            Toast.makeText(context, "Hata: ${err.message}", Toast.LENGTH_LONG).show()
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.gallery_import_error_toast, err.message.orEmpty()),
+                                Toast.LENGTH_LONG,
+                            ).show()
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = NothingColors.Red),
-                ) { Text("İçe Aktar") }
+                ) { Text(stringResource(R.string.gallery_import_btn)) }
             },
             dismissButton = {
-                TextButton(onClick = { showPasteImport = false }) { Text("İptal") }
+                TextButton(onClick = { showPasteImport = false }) { Text(stringResource(R.string.action_cancel)) }
             },
         )
     }
@@ -1441,15 +1584,24 @@ private fun AnimationPickerDialog(
                         AnimatedGlyphPreview(animation = anim, modifier = Modifier.size(38.dp))
                         Spacer(Modifier.width(10.dp))
                         Column {
-                            Text(anim.name, color = NothingColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                            Text("${anim.category} • ${anim.frames.size} kare", color = NothingColors.TextMuted, fontSize = 11.sp)
+                            Text(
+                                anim.localizedName(),
+                                color = NothingColors.TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                stringResource(R.string.anim_frames_count, anim.localizedCategory(), anim.frames.size),
+                                color = NothingColors.TextMuted,
+                                fontSize = 11.sp,
+                            )
                         }
                     }
                 }
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Kapat") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) } },
     )
 }
 
@@ -1462,60 +1614,15 @@ private fun shareJsonFile(context: Context, fileName: String, content: String) {
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = "application/json"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, "OWogGlyph Animasyonu")
+            putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.share_subject))
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(shareIntent, "OWogGlyph Paylaş"))
+        context.startActivity(Intent.createChooser(shareIntent, context.getString(R.string.share_chooser)))
     }.onFailure {
-        Toast.makeText(context, "Paylaşım hatası: ${it.message}", Toast.LENGTH_SHORT).show()
+        Toast.makeText(
+            context,
+            context.getString(R.string.share_error_toast, it.message.orEmpty()),
+            Toast.LENGTH_SHORT,
+        ).show()
     }
-}
-
-private fun openNothingToysManager(context: Context) {
-    runCatching {
-        val intent = Intent().apply {
-            component = ComponentName(
-                "com.nothing.thirdparty",
-                "com.nothing.thirdparty.matrix.toys.manager.ToysManagerActivity",
-            )
-        }
-        context.startActivity(intent)
-    }.onFailure {
-        Toast.makeText(context, "Ayarlar → Glyph Arayüzü → Glyph Toys'u aç", Toast.LENGTH_LONG).show()
-    }
-}
-
-private fun hasUsageStatsPermission(context: Context): Boolean {
-    return runCatching {
-        val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
-        val mode = appOps.unsafeCheckOpNoThrow(
-            AppOpsManager.OPSTR_GET_USAGE_STATS,
-            Process.myUid(),
-            context.packageName,
-        )
-        mode == AppOpsManager.MODE_ALLOWED
-    }.getOrDefault(false)
-}
-
-private fun hasNotificationListenerPermission(context: Context): Boolean {
-    return runCatching {
-        val enabled = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
-            ?: return false
-        enabled.contains(context.packageName)
-    }.getOrDefault(false)
-}
-
-private fun hasTypingAccessibilityPermission(context: Context): Boolean {
-    return runCatching {
-        val enabled = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
-            ?: return false
-        enabled.contains(context.packageName)
-    }.getOrDefault(false)
-}
-
-private fun hasRecordAudioPermission(context: Context): Boolean {
-    return ContextCompat.checkSelfPermission(
-        context,
-        Manifest.permission.RECORD_AUDIO,
-    ) == PackageManager.PERMISSION_GRANTED
 }

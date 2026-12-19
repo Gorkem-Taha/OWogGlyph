@@ -442,4 +442,23 @@ class OWogGlyphCoreTest {
         assertEquals(GlyphTrigger.MUSIC_PLAYING.defaultPriority, musicRule.priority)
         assertTrue(musicRule.priority > GlyphTrigger.APP_FOREGROUND.defaultPriority)
     }
+
+    @Test
+    fun onboardingAndBootAutoStartDefaultsAndLegacyJsonCompatibility() {
+        val fresh = GlyphStoreData()
+        assertFalse(fresh.onboardingCompleted)
+        assertTrue(fresh.autoStartOnBoot)
+
+        // Legacy store JSON without onboardingCompleted/autoStartOnBoot decodes cleanly with safe defaults
+        val legacyJson = """{"schemaVersion":3,"masterBrightnessPercent":75,"liveMonitorEnabled":true}"""
+        val decoded = GlyphCodec.json.decodeFromString<GlyphStoreData>(legacyJson)
+        assertEquals(75, decoded.masterBrightnessPercent)
+        assertTrue(decoded.liveMonitorEnabled)
+        assertFalse(decoded.onboardingCompleted)
+        assertTrue(decoded.autoStartOnBoot)
+
+        // Built-in preset IDs are unique for localization mapping
+        val ids = PresetAnimations.all().map { it.id }
+        assertEquals(ids.size, ids.toSet().size)
+    }
 }

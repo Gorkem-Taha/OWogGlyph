@@ -24,6 +24,8 @@ data class GlyphStoreData(
     val schemaVersion: Int = CURRENT_STORE_SCHEMA,
     val masterBrightnessPercent: Int = 80,
     val liveMonitorEnabled: Boolean = false,
+    val autoStartOnBoot: Boolean = true,
+    val onboardingCompleted: Boolean = false,
     val selectedToyAnimationId: String? = null, // null = automatic rule engine
     val audioWaveMode: AudioWaveMode = AudioWaveMode.AUTO_SYNC,
     val audioWaveOnScreenOff: Boolean = true,
@@ -138,6 +140,14 @@ object GlyphRepository {
 
     fun setLiveMonitorEnabled(enabled: Boolean) = update {
         it.copy(liveMonitorEnabled = enabled)
+    }
+
+    fun setAutoStartOnBoot(enabled: Boolean) = update {
+        it.copy(autoStartOnBoot = enabled)
+    }
+
+    fun setOnboardingCompleted(completed: Boolean) = update {
+        it.copy(onboardingCompleted = completed)
     }
 
     fun setSelectedToyAnimation(animationId: String?) = update {

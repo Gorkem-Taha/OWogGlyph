@@ -1,0 +1,254 @@
+<resources>
+    <string name="app_name">OWogGlyph</string>
+    <string name="toy_name">OWogGlyph</string>
+    <string name="toy_summary">Özel piksel sanat, küçük yazı, durum ve uygulama animasyonları</string>
+    <string name="notif_listener_label">OWogGlyph Bildirim &amp; Medya Dinleyici</string>
+    <string name="typing_service_label">OWogGlyph Yazma Algılayıcı</string>
+    <string name="typing_service_desc">Yalnızca klavyede yazı yazma hareketini algılayarak Glyph animasyonu oynatır. Yazdığınız metinleri asla okumaz veya kaydetmez.</string>
+
+    <!-- Navigation tabs -->
+    <string name="tab_states">Durumlar</string>
+    <string name="tab_apps">Uygulamalar</string>
+    <string name="tab_editor">Editör</string>
+    <string name="tab_gallery">Galeri</string>
+
+    <!-- Header & main controls -->
+    <string name="app_subtitle">Rootsuz • 25×25 Glyph Matrix Studio</string>
+    <string name="live_mode_title">Canlı Durum &amp; Uygulama Modu</string>
+    <string name="live_mode_desc_default">Açık uygulamaya, şarja, aramaya ve sese göre arka LED\'i otomatik değiştirir</string>
+    <string name="live_mode_desc_toy_active">Canlı Mod aktif — Glyph Toy çakışması otomatik engelleniyor</string>
+    <string name="live_mode_desc_toy_bound">Glyph Toy bağlı — sürekli canlı takip için bunu da açabilirsin</string>
+    <string name="auto_start_boot_title">Telefon açılınca otomatik başlat</string>
+    <string name="auto_start_boot_desc">Cihaz yeniden başladığında Canlı Mod\'u kendiliğinden devam ettirir</string>
+    <string name="led_brightness">LED Parlaklığı</string>
+    <string name="open_toys_manager">Glyph Toys Yöneticisini Aç (AOD &amp; Tuş)</string>
+    <string name="open_toys_fallback_toast">Ayarlar → Glyph Arayüzü → Glyph Toys\'u aç</string>
+    <string name="setup_guide_button">Kurulum Rehberi</string>
+
+    <!-- Audio wave card -->
+    <string name="audio_card_title">Ses Ekolayzeri &amp; Uygulama Logosu</string>
+    <string name="audio_card_desc">Ses çalan uygulamanın logosu ortada, kenarlarda dikey çubuklar (YouTube, Spotify, tüm uygulamalar)</string>
+    <string name="audio_mode_sync">Gerçek Ses Senkronu</string>
+    <string name="audio_mode_synthetic">İzinsiz Ritmik Dalga</string>
+    <string name="audio_hint_synthetic">Mikrofon izni kapalı, yeşil nokta çıkmaz; ses düzeyine duyarlı akıcı ekolayzer çubukları.</string>
+    <string name="audio_hint_sync_ready">Canlı ses şiddeti aktif (ses durunca kapanır, DRM/sessiz akışta ritmik moda düşer).</string>
+    <string name="audio_hint_sync_needs_perm">Gerçek senkron için mikrofon izni gerekli (ortam dinlemez); izin yoksa ritmik dalga çalışır.</string>
+    <string name="audio_screen_off_title">Ekran Kapalıyken de Göster</string>
+    <string name="audio_screen_off_desc">Müzik/video arka planda çalarken düşük parlaklık &amp; pil dostu hızla devam eder</string>
+    <string name="toast_audio_sync_enabled">Gerçek ses senkronu aktif!</string>
+    <string name="toast_audio_sync_denied">Mikrofon izni verilmedi — ritmik dalga yedeği kullanılacak</string>
+
+    <!-- Permissions card -->
+    <string name="permissions_title">İsteğe Bağlı İzinler (Root Gerekmez)</string>
+    <string name="perm_usage_on">Kullanım: Açık</string>
+    <string name="perm_usage_off">Kullanım İzni Ver</string>
+    <string name="perm_notif_on">Bildirim &amp; Medya: Açık</string>
+    <string name="perm_notif_off">Bildirim &amp; Medya</string>
+    <string name="perm_typing_on">Yazma: Açık</string>
+    <string name="perm_typing_off">Yazma İzni</string>
+    <string name="perm_audio_on">Ses Senkronu: Açık</string>
+    <string name="perm_audio_off">Ses Senkronu İzni</string>
+
+    <!-- State rules list -->
+    <string name="section_state_rules">DURUMA GÖRE PİKSEL KURALLARI</string>
+    <string name="not_selected_tap">Seçilmedi (dokunup seç)</string>
+    <string name="pick_anim_for_trigger">%1$s için animasyon seç</string>
+
+    <!-- Apps screen -->
+    <string name="apps_title">Uygulama Bazlı Pikseller</string>
+    <string name="apps_subtitle">Seçtiğin uygulama açıkken veya bildirim attığında özel piksel animasyonun yanar.</string>
+    <string name="chip_app_foreground">Uygulama Açıkken</string>
+    <string name="chip_app_notification">Bildirim Gelince</string>
+    <string name="apps_search_placeholder">Uygulama ara (Instagram, WhatsApp, Spotify…)</string>
+    <string name="section_active_app_rules">AKTİF UYGULAMA KURALLARI (%1$d)</string>
+    <string name="section_loading_apps">YÜKLÜ UYGULAMALAR YÜKLENİYOR…</string>
+    <string name="section_installed_apps">YÜKLÜ UYGULAMALAR (%1$d)</string>
+    <string name="assign_animation_cta">+ Animasyon Ata</string>
+    <string name="action_delete">Sil</string>
+
+    <!-- Editor screen -->
+    <string name="editor_title">25×25 Piksel Editör</string>
+    <string name="editor_led_live">LED Canlı</string>
+    <string name="editor_led_test">LED Test</string>
+    <string name="editor_save">Kaydet</string>
+    <string name="editor_anim_name">Animasyon Adı</string>
+    <string name="editor_default_name">Yeni Piksel</string>
+    <string name="editor_copy_suffix">%1$s (Kopya)</string>
+    <string name="editor_saved_desc">Editörde oluşturuldu (%1$d kare)</string>
+    <string name="editor_saved_toast">Kaydedildi: %1$s</string>
+    <string name="editor_image_imported_toast">Görsel 25×25 piksele dönüştürüldü</string>
+    <string name="editor_image_error_toast">Görsel okunamadı: %1$s</string>
+    <string name="brush_erase">Silgi</string>
+    <string name="brush_low">Kısık</string>
+    <string name="brush_mid">Orta</string>
+    <string name="brush_full">Tam</string>
+    <string name="tool_play">Oynat</string>
+    <string name="tool_stop">Durdur</string>
+    <string name="tool_mini_text">Mini Yazı</string>
+    <string name="tool_from_image">Resimden Al</string>
+    <string name="tool_mirror">Aynala</string>
+    <string name="tool_invert">Tersle</string>
+    <string name="tool_clear">Temizle</string>
+    <string name="editor_frames_header">Kareler (%1$d/%2$d) • %3$d ms</string>
+    <string name="cd_duplicate_frame">Kopyala</string>
+    <string name="cd_add_frame">Yeni Kare</string>
+    <string name="cd_delete_frame">Kare Sil</string>
+
+    <!-- Compact text dialog -->
+    <string name="text_dialog_title">Küçük Piksel Yazı Oluştur</string>
+    <string name="text_dialog_label">Metin (Türkçe destekli)</string>
+    <string name="text_font_3x5">Mini 3×5 (Önerilen)</string>
+    <string name="text_font_5x7">Orta 5×7</string>
+    <string name="text_subtle_border">İnce çerçeve çizgisi</string>
+    <string name="text_prefix">Yazı: %1$s</string>
+    <string name="action_create">Oluştur</string>
+    <string name="action_cancel">İptal</string>
+    <string name="action_close">Kapat</string>
+
+    <!-- Gallery screen -->
+    <string name="gallery_title">Galeri &amp; Paylaşım</string>
+    <string name="gallery_subtitle">%1$d animasyon • .owogglyph.json uyumlu</string>
+    <string name="gallery_import_file">Dosyadan Al</string>
+    <string name="gallery_paste_json">JSON Yapıştır</string>
+    <string name="gallery_export_all">Hepsi</string>
+    <string name="gallery_meta_builtin">%1$s • %2$d kare • Hazır</string>
+    <string name="gallery_meta_custom">%1$s • %2$d kare • Özel</string>
+    <string name="gallery_copy_json">JSON Kopyala</string>
+    <string name="gallery_json_copied_toast">JSON panoya kopyalandı</string>
+    <string name="gallery_import_success_toast">%1$d animasyon içe aktarıldı!</string>
+    <string name="gallery_import_invalid_toast">Geçersiz dosya: %1$s</string>
+    <string name="gallery_paste_title">OWogGlyph JSON İçe Aktar</string>
+    <string name="gallery_paste_label">Paylaşılan JSON metnini yapıştır</string>
+    <string name="gallery_import_btn">İçe Aktar</string>
+    <string name="gallery_import_error_toast">Hata: %1$s</string>
+    <string name="gallery_file_read_error">Dosya okunamadı</string>
+    <string name="cd_edit">Düzenle</string>
+    <string name="cd_share">Paylaş</string>
+    <string name="share_subject">OWogGlyph Animasyonu</string>
+    <string name="share_chooser">OWogGlyph Paylaş</string>
+    <string name="share_error_toast">Paylaşım hatası: %1$s</string>
+    <string name="anim_frames_count">%1$s • %2$d kare</string>
+
+    <!-- Foreground service notification -->
+    <string name="service_channel_name">OWogGlyph Canlı Matrix</string>
+    <string name="service_channel_desc">Durum, arama, yazma, indirme, şarj ve uygulama bazlı Glyph Matrix kontrolü</string>
+    <string name="service_notif_title">OWogGlyph Canlı Mod Aktif</string>
+    <string name="service_notif_text">Durum, bildirim ve uygulama kurallarına göre arka LED yönetiliyor</string>
+    <string name="service_action_stop">Durdur</string>
+
+    <!-- Onboarding wizard -->
+    <string name="onboarding_skip">Atla</string>
+    <string name="onboarding_back">Geri</string>
+    <string name="onboarding_next">İleri</string>
+    <string name="onboarding_finish">Stüdyoyu Aç</string>
+    <string name="onboarding_step_label">ADIM %1$d / %2$d</string>
+
+    <string name="onboarding_step1_title">OWogGlyph\'e Hoş Geldin</string>
+    <string name="onboarding_step1_body" formatted="false">Nothing Phone (3) 25×25 Glyph Matrix\'ini canlı bir piksel stüdyosuna dönüştür — özel animasyonlar, uygulama logoları, canlı pil %, indirme barı ve ses ekolayzeri.</string>
+    <string name="onboarding_badge_rootless" formatted="false">%100 Rootsuz • Resmi Nothing SDK</string>
+    <string name="onboarding_badge_privacy">Tamamen Çevrimdışı • Sıfır Takip / Reklam</string>
+    <string name="onboarding_badge_share">Paylaşılabilir .owogglyph.json Paketleri</string>
+
+    <string name="onboarding_step2_title">İsteğe Bağlı İzinler</string>
+    <string name="onboarding_step2_body">Her izin tamamen isteğe bağlıdır ve veriler cihazından asla çıkmaz. Sadece kullanmak istediklerini aç:</string>
+    <string name="onboarding_perm_usage_desc">Uygulama bazlı pikseller için ekranda açık uygulamayı algılar.</string>
+    <string name="onboarding_perm_notif_desc" formatted="false">5 sn bildirim, canlı indirme % ve ses çalan uygulama logosu. Mesaj içeriği okunmaz.</string>
+    <string name="onboarding_perm_typing_desc">Yazarken \"...\" konuşma balonunu gösterir. Yazdığın metin veya şifreler asla okunmaz.</string>
+    <string name="onboarding_perm_audio_desc">Ekolayzer çubuklarını çıkış sesine senkronlar (ortam dinlemez). İzin yoksa ritmik dalga çalışır.</string>
+
+    <string name="onboarding_step3_title">Canlı Mod &amp; Arka Plan</string>
+    <string name="onboarding_step3_body">Anlık durum/uygulama geçişleri için Canlı Mod\'u açabilir veya AOD ve arka tuş için Nothing Glyph Toys\'a OWogGlyph\'i ekleyebilirsin.</string>
+    <string name="onboarding_battery_opt_btn">Pil Optimizasyonunu Kapat (Önerilen)</string>
+    <string name="onboarding_battery_opt_hint">Android\'in arka planda Canlı Mod\'u durdurmasını önler.</string>
+
+    <string name="onboarding_step4_title">Her Şey Hazır!</string>
+    <string name="onboarding_step4_body">Durumlara göre animasyon seçebilir, Editör\'de kendi 25×25 piksel sanatını çizebilir veya arkadaşlarınla paket paylaşabilirsin. Bu rehbere Durumlar sekmesinden istediğin zaman dönebilirsin.</string>
+
+    <!-- Triggers -->
+    <string name="trigger_in_call_title">Aramada / Konuşuyor</string>
+    <string name="trigger_in_call_sub">Telefon veya WhatsApp/Discord sesli görüşmesindeyken</string>
+    <string name="trigger_app_notif_title">Uygulama Bildirimi (5 sn)</string>
+    <string name="trigger_app_notif_sub">Seçili uygulamadan bildirim geldiğinde 5 sn yanar</string>
+    <string name="trigger_downloading_title" formatted="false">İndirme Yapılıyor (% Bar)</string>
+    <string name="trigger_downloading_sub">Dosya/uygulama indirirken canlı yüzde ve dolum barı</string>
+    <string name="trigger_typing_title">Yazı Yazıyor</string>
+    <string name="trigger_typing_sub">Klavyede yazı yazarken (isteğe bağlı erişilebilirlik)</string>
+    <string name="trigger_music_title">Müzik / Ses Çalıyor</string>
+    <string name="trigger_music_sub">Ortada ses gelen uygulamanın logosu, kenarlarda dikey ekolayzer</string>
+    <string name="trigger_app_fg_title">Açık Uygulama</string>
+    <string name="trigger_app_fg_sub">Seçili uygulama ekranda açıkken</string>
+    <string name="trigger_charging_title">Şarj Oluyor</string>
+    <string name="trigger_charging_sub">Şarj olurken gerçek pil yüzdesi ve senkron batarya barı</string>
+    <string name="trigger_dnd_title">Gece / Rahatsız Etme</string>
+    <string name="trigger_dnd_sub">Rahatsız Etme modu açıkken</string>
+    <string name="trigger_screen_off_title">Ekran Kapalı (AOD)</string>
+    <string name="trigger_screen_off_sub">Telefon kilitliyken / kapalıyken</string>
+    <string name="trigger_screen_on_title">Ekran Açık (Boşta)</string>
+    <string name="trigger_screen_on_sub">Diğer kurallar eşleşmezse ekran açıkken</string>
+
+    <!-- Preset categories -->
+    <string name="cat_screen_on">Ekran Açık</string>
+    <string name="cat_screen_off">Ekran Kapalı</string>
+    <string name="cat_call">Arama</string>
+    <string name="cat_typing">Yazma</string>
+    <string name="cat_download">İndirme</string>
+    <string name="cat_app">Uygulama</string>
+    <string name="cat_bank">Banka</string>
+    <string name="cat_music">Müzik</string>
+    <string name="cat_notif">Bildirim</string>
+    <string name="cat_charging">Şarj</string>
+    <string name="cat_night">Gece</string>
+    <string name="cat_fun">Eğlence</string>
+    <string name="cat_game">Oyun</string>
+    <string name="cat_camera">Kamera</string>
+    <string name="cat_text">Yazı</string>
+    <string name="cat_custom">Özel</string>
+
+    <!-- Built-in preset names & descriptions -->
+    <string name="preset_awake_eyes_name">Uyanık Gözler</string>
+    <string name="preset_awake_eyes_desc">Telefon açık ve boştayken etrafa bakan, göz kırpan canlı gözler</string>
+    <string name="preset_sleeping_eyes_name">Uyuyan Gözler</string>
+    <string name="preset_sleeping_eyes_desc">Ekran kapalıyken/AOD için sakin, az pil yiyen uyku animasyonu</string>
+    <string name="preset_phone_call_name">Telefon Görüşmesi</string>
+    <string name="preset_phone_call_desc">Aramadayken kulağında telefonla konuşan piksel insan ve ses dalgaları</string>
+    <string name="preset_typing_name">Yazı Yazıyor (…)</string>
+    <string name="preset_typing_desc">Klavyede yazarken konuşma balonunda yumuşak dalgalanan 3 nokta</string>
+    <string name="preset_downloading_name" formatted="false">Canlı İndirme (% Bar)</string>
+    <string name="preset_downloading_desc">İndirme sırasında gerçek yüzde ve dolan bar gösterir</string>
+    <string name="preset_instagram_name">Instagram Kamera</string>
+    <string name="preset_instagram_desc">Instagram için parlayan piksel kamera lensi ve flaş ışıltısı</string>
+    <string name="preset_whatsapp_name">WhatsApp Balonu</string>
+    <string name="preset_whatsapp_desc">WhatsApp için titreşen piksel ahizeli konuşma balonu</string>
+    <string name="preset_telegram_name">Telegram Uçağı</string>
+    <string name="preset_telegram_desc">Telegram için yıldız izi bırakarak süzülen piksel kağıt uçak</string>
+    <string name="preset_money_name">Parlayan Sikke</string>
+    <string name="preset_money_desc">Banka ve finans uygulamaları için dönen parıltılı piksel para</string>
+    <string name="preset_youtube_name">YouTube Play</string>
+    <string name="preset_youtube_desc">YouTube için parlayan piksel oynat butonu ve ekran çerçevesi</string>
+    <string name="preset_spotify_name">Spotify Dalgaları</string>
+    <string name="preset_spotify_desc">Spotify için dışa doğru ritmik yayılan 3 kavisli ses dalgası</string>
+    <string name="preset_mail_name">Mail Zarfı</string>
+    <string name="preset_mail_desc">E-posta bildirimi geldiğinde açılıp parıldayan piksel zarf</string>
+    <string name="preset_plasma_battery_name" formatted="false">Canlı Pil (% Şarj)</string>
+    <string name="preset_plasma_battery_desc">Şarj olurken gerçek pil yüzdesi ve senkron dolan piksel batarya</string>
+    <string name="preset_equalizer_name">Canlı Ses Ekolayzeri</string>
+    <string name="preset_equalizer_desc">Ortada aktif uygulama logosu, kenarlarda inip yükselen dikey çubuklar</string>
+    <string name="preset_starfield_name">Gece Yıldızları</string>
+    <string name="preset_starfield_desc">Gece ve Rahatsız Etme modu için hilal ay ve parıldayan yıldızlar</string>
+    <string name="preset_owog_pulse_name">OWog Pulse</string>
+    <string name="preset_owog_pulse_desc">Merkezden yayılan halka dalgası ve mini OWOG amblemi</string>
+    <string name="preset_heartbeat_name">Kalp Atışı</string>
+    <string name="preset_heartbeat_desc">Özel bildirimler için yumuşak atan piksel kalp</string>
+    <string name="preset_radar_name">Radar Taraması</string>
+    <string name="preset_radar_desc">Uyarılar için dönen radar ekranı</string>
+    <string name="preset_matrix_rain_name">Dijital Yağmur</string>
+    <string name="preset_matrix_rain_desc">Matrix esintili akan piksel damlaları</string>
+    <string name="preset_cyber_cat_name">Siber Kedi</string>
+    <string name="preset_cyber_cat_desc">Göz kırpan sevimli piksel kedi</string>
+    <string name="preset_game_invader_name">Piksel Uzaylı</string>
+    <string name="preset_game_invader_desc">Oyun uygulamaları için klasik retro arcade karakteri</string>
+    <string name="preset_camera_shutter_name">Kamera Perdesi</string>
+    <string name="preset_camera_shutter_desc">Kamera uygulamaları için açılıp kapanan diyafram</string>
+    <string name="preset_mini_text_name">Mini Yazı: OWOG</string>
+    <string name="preset_mini_text_desc">Küçük 3×5 piksel yazı örneği</string>
+</resources>

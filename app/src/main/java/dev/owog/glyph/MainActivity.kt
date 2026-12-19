@@ -45,7 +45,11 @@ class MainActivity : ComponentActivity() {
             val raw = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
                 ?: return
             GlyphRepository.importAnimations(raw).onSuccess { count ->
-                Toast.makeText(this, "$count OWogGlyph animasyonu içe aktarıldı!", Toast.LENGTH_LONG).show()
+                Toast.makeText(
+                    this,
+                    getString(R.string.gallery_import_success_toast, count),
+                    Toast.LENGTH_LONG,
+                ).show()
             }
         }
     }
