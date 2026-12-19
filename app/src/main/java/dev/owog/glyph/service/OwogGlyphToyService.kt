@@ -29,6 +29,7 @@ import dev.owog.glyph.core.DynamicGlyphRenderer
 import dev.owog.glyph.core.GlyphAnimation
 import dev.owog.glyph.core.PresetAnimations
 import dev.owog.glyph.core.RuleEngine
+import dev.owog.glyph.core.SmartPowerPolicy
 import dev.owog.glyph.data.GlyphRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -41,6 +42,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.Calendar
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 
@@ -55,8 +57,10 @@ class OwogGlyphToyService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var bridge: GlyphHardwareBridge? = null
     private var audioMonitor: AudioSpectrumMonitor? = null
+    private var sensorGuard: GlyphSensorGuard? = null
     private var playbackJob: Job? = null
     private var reclaimJob: Job? = null
+    private var settingsWatchJob: Job? = null
     private var manualCycleIndex: Int = -1 // -1 = automatic rule engine
     private var receiverRegistered = false
 
@@ -121,6 +125,21 @@ class OwogGlyphToyService : Service() {
         GlyphRuntimeCoordinator.setToyServiceBound(true)
         registerStateReceiverIfNeeded()
         audioMonitor = AudioSpectrumMonitor(this)
+        sensorGuard = GlyphSensorGuard(this) {
+            forceStateRefresh.set(true)
+            wakeSignal.trySend(Unit)
+        }
+        settingsWatchJob?.cancel()
+        settingsWatchJob = scope.launch {
+            GlyphRepository.state.collect { st ->
+                sensorGuard?.updateConfig(
+                    pocketModeEnabled = st.data.pocketModeEnabled,
+                    flipToGlyphOnly = st.data.flipToGlyphOnly,
+                )
+                forceStateRefresh.set(true)
+                wakeSignal.trySend(Unit)
+            }
+        }
         val hw = GlyphHardwareBridge(this, GlyphHardwareBridge.Mode.TOY)
         bridge = hw
         hw.connect {
@@ -132,8 +151,11 @@ class OwogGlyphToyService : Service() {
     override fun onUnbind(intent: Intent?): Boolean {
         Log.i("OWogToyService", "onUnbind")
         GlyphRuntimeCoordinator.setToyServiceBound(false)
+        settingsWatchJob?.cancel()
         reclaimJob?.cancel()
         playbackJob?.cancel()
+        sensorGuard?.release()
+        sensorGuard = null
         unregisterStateReceiverIfNeeded()
         audioMonitor?.stop()
         audioMonitor = null
@@ -144,8 +166,11 @@ class OwogGlyphToyService : Service() {
 
     override fun onDestroy() {
         GlyphRuntimeCoordinator.setToyServiceBound(false)
+        settingsWatchJob?.cancel()
         reclaimJob?.cancel()
         playbackJob?.cancel()
+        sensorGuard?.release()
+        sensorGuard = null
         unregisterStateReceiverIfNeeded()
         audioMonitor?.stop()
         audioMonitor = null
@@ -199,17 +224,20 @@ class OwogGlyphToyService : Service() {
         }
     }
 
-    private fun resolveActive(deviceState: DeviceState): GlyphAnimation? {
+    private fun resolveActiveWithTrigger(deviceState: DeviceState): Pair<dev.owog.glyph.core.GlyphTrigger?, GlyphAnimation?> {
         val appState = GlyphRepository.state.value
         if (manualCycleIndex in appState.allAnimations.indices) {
-            return appState.allAnimations[manualCycleIndex]
+            return Pair(null, appState.allAnimations[manualCycleIndex])
         }
         val selectedId = appState.data.selectedToyAnimationId
         if (selectedId != null) {
-            appState.allAnimations.find { it.id == selectedId }?.let { return it }
+            appState.allAnimations.find { it.id == selectedId }?.let { return Pair(null, it) }
         }
-        return RuleEngine.resolveAnimation(deviceState, appState.data.rules, appState.allAnimations)
-            ?: appState.allAnimations.firstOrNull()
+        val notifWindowMs = appState.data.notificationDurationSec * 1_000L
+        val byId = appState.allAnimations.associateBy { it.id }
+        val rule = RuleEngine.resolveRule(deviceState, appState.data.rules, byId.keys, notifWindowMs)
+        val anim = rule?.let { byId[it.animationId] } ?: appState.allAnimations.firstOrNull()
+        return Pair(rule?.trigger, anim)
     }
 
     private fun startPlaybackLoop() {
@@ -225,6 +253,7 @@ class OwogGlyphToyService : Service() {
             var chargeTick = 0
             var audioTick = 0
             var lastCheckMs = 0L
+            var ledClearedForSuppression = false
             var cachedState = DeviceStateReader.readCurrentState(
                 this@OwogGlyphToyService,
                 allowAudioWhenScreenOff = GlyphRepository.state.value.data.audioWaveOnScreenOff,
@@ -268,23 +297,70 @@ class OwogGlyphToyService : Service() {
                         )
                     }
 
-                    val anim = resolveActive(cachedState)
+                    val baseBrightness = if (cachedState.screenOn) {
+                        appData.masterBrightnessPercent
+                    } else {
+                        (appData.masterBrightnessPercent * 0.55f).toInt().coerceIn(15, 70)
+                    }
+                    val cal = Calendar.getInstance()
+                    val powerDecision = SmartPowerPolicy.evaluate(
+                        userPaused = appData.glyphPaused,
+                        pocketModeEnabled = appData.pocketModeEnabled,
+                        isProximityNear = sensorGuard?.isProximityNear == true,
+                        flipToGlyphOnly = appData.flipToGlyphOnly,
+                        isFaceDown = sensorGuard?.isFaceDown == true,
+                        schedule = appData.nightSchedule,
+                        currentHour = cal.get(Calendar.HOUR_OF_DAY),
+                        currentMinute = cal.get(Calendar.MINUTE),
+                        baseBrightnessPercent = baseBrightness,
+                    )
+
+                    if (!powerDecision.allowOutput) {
+                        audioMonitor?.stop()
+                        if (!ledClearedForSuppression) {
+                            bridge?.clear()
+                            ledClearedForSuppression = true
+                        }
+                        GlyphRuntimeCoordinator.updateLiveStatus(
+                            LiveGlyphStatus(
+                                activeTrigger = null,
+                                activeAnimationId = null,
+                                activePackage = cachedState.activeMediaPackage ?: cachedState.foregroundPackage,
+                                suppressionReason = powerDecision.suppressionReason,
+                                batteryPercent = cachedState.batteryPercent,
+                                charging = cachedState.charging,
+                                musicPlaying = cachedState.musicPlaying,
+                            ),
+                        )
+                        waitOrWake(500L)
+                        continue
+                    }
+                    ledClearedForSuppression = false
+
+                    val (matchedTrigger, anim) = resolveActiveWithTrigger(cachedState)
                     if (anim?.id != lastAnimId) {
                         Log.i(
                             "OWogState",
                             "TOY anim -> ${anim?.id} (charging=${cachedState.charging}, bat=${cachedState.batteryPercent}%, screen=${cachedState.screenOn}, music=${cachedState.musicPlaying}, fg=${cachedState.foregroundPackage})",
                         )
                     }
+                    GlyphRuntimeCoordinator.updateLiveStatus(
+                        LiveGlyphStatus(
+                            activeTrigger = matchedTrigger,
+                            activeAnimationId = anim?.id,
+                            activePackage = cachedState.activeMediaPackage ?: cachedState.foregroundPackage,
+                            suppressionReason = null,
+                            batteryPercent = cachedState.batteryPercent,
+                            charging = cachedState.charging,
+                            musicPlaying = cachedState.musicPlaying,
+                        ),
+                    )
                     if (anim == null || anim.frames.isEmpty()) {
                         audioMonitor?.stop()
                         waitOrWake(400L)
                         continue
                     }
-                    val brightness = if (cachedState.screenOn) {
-                        appData.masterBrightnessPercent
-                    } else {
-                        (appData.masterBrightnessPercent * 0.55f).toInt().coerceIn(15, 70)
-                    }
+                    val brightness = powerDecision.effectiveBrightness
 
                     if (anim.id == PresetAnimations.ID_DOWNLOADING && cachedState.downloading) {
                         lastAnimId = anim.id
@@ -367,14 +443,35 @@ class OwogGlyphToyService : Service() {
 
     private fun renderSingleAodFrame() {
         val appState = GlyphRepository.state.value
+        val appData = appState.data
+        val cal = Calendar.getInstance()
+        val baseAodBrightness = (appData.masterBrightnessPercent * 0.55f).toInt().coerceIn(15, 70)
+        val powerDecision = SmartPowerPolicy.evaluate(
+            userPaused = appData.glyphPaused,
+            pocketModeEnabled = appData.pocketModeEnabled,
+            isProximityNear = sensorGuard?.isProximityNear == true,
+            flipToGlyphOnly = appData.flipToGlyphOnly,
+            isFaceDown = sensorGuard?.isFaceDown == true,
+            schedule = appData.nightSchedule,
+            currentHour = cal.get(Calendar.HOUR_OF_DAY),
+            currentMinute = cal.get(Calendar.MINUTE),
+            baseBrightnessPercent = baseAodBrightness,
+        )
+        if (!powerDecision.allowOutput) {
+            bridge?.clear()
+            return
+        }
         val deviceState = DeviceStateReader.readCurrentState(
             this,
-            allowAudioWhenScreenOff = appState.data.audioWaveOnScreenOff,
+            allowAudioWhenScreenOff = appData.audioWaveOnScreenOff,
         ).copy(screenOn = false)
-        val anim = RuleEngine.resolveAnimation(deviceState, appState.data.rules, appState.allAnimations)
-            ?: appState.allAnimations.firstOrNull()
-            ?: return
-        val aodBrightness = (appState.data.masterBrightnessPercent * 0.55f).toInt().coerceIn(15, 70)
+        val anim = RuleEngine.resolveAnimation(
+            deviceState,
+            appData.rules,
+            appState.allAnimations,
+            notificationWindowMs = appData.notificationDurationSec * 1_000L,
+        ) ?: appState.allAnimations.firstOrNull() ?: return
+        val aodBrightness = powerDecision.effectiveBrightness
         if (anim.id == PresetAnimations.ID_DOWNLOADING && deviceState.downloading) {
             val frame = DynamicGlyphRenderer.renderLiveDownloadFrame(deviceState.downloadProgressPercent, 0)
             bridge?.renderFrame(frame, aodBrightness)

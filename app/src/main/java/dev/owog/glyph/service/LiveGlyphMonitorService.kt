@@ -20,6 +20,7 @@ import dev.owog.glyph.core.AudioWaveMode
 import dev.owog.glyph.core.DynamicGlyphRenderer
 import dev.owog.glyph.core.PresetAnimations
 import dev.owog.glyph.core.RuleEngine
+import dev.owog.glyph.core.SmartPowerPolicy
 import dev.owog.glyph.data.GlyphRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -32,6 +33,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.Calendar
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -45,8 +47,10 @@ class LiveGlyphMonitorService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var bridge: GlyphHardwareBridge? = null
     private var audioMonitor: AudioSpectrumMonitor? = null
+    private var sensorGuard: GlyphSensorGuard? = null
     private var loopJob: Job? = null
     private var reclaimJob: Job? = null
+    private var settingsWatchJob: Job? = null
 
     private val forceStateRefresh = AtomicBoolean(true)
     private val wakeSignal = Channel<Unit>(Channel.CONFLATED)
@@ -94,6 +98,20 @@ class LiveGlyphMonitorService : Service() {
         ContextCompat.registerReceiver(this, stateReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
 
         audioMonitor = AudioSpectrumMonitor(this)
+        sensorGuard = GlyphSensorGuard(this) {
+            forceStateRefresh.set(true)
+            wakeSignal.trySend(Unit)
+        }
+        settingsWatchJob = scope.launch {
+            GlyphRepository.state.collect { st ->
+                sensorGuard?.updateConfig(
+                    pocketModeEnabled = st.data.pocketModeEnabled,
+                    flipToGlyphOnly = st.data.flipToGlyphOnly,
+                )
+                forceStateRefresh.set(true)
+                wakeSignal.trySend(Unit)
+            }
+        }
         val hw = GlyphHardwareBridge(this, GlyphHardwareBridge.Mode.APP_LIVE)
         bridge = hw
         hw.connect { startRenderLoop() }
@@ -113,8 +131,11 @@ class LiveGlyphMonitorService : Service() {
 
     override fun onDestroy() {
         GlyphRuntimeCoordinator.setLiveServiceRunning(false)
+        settingsWatchJob?.cancel()
         reclaimJob?.cancel()
         loopJob?.cancel()
+        sensorGuard?.release()
+        sensorGuard = null
         audioMonitor?.stop()
         audioMonitor = null
         runCatching { unregisterReceiver(stateReceiver) }
@@ -165,6 +186,7 @@ class LiveGlyphMonitorService : Service() {
             var audioTick = 0
             var lastAnimId: String? = null
             var lastCheckMs = 0L
+            var ledClearedForSuppression = false
             var cachedState = DeviceStateReader.readCurrentState(
                 this@LiveGlyphMonitorService,
                 allowAudioWhenScreenOff = GlyphRepository.state.value.data.audioWaveOnScreenOff,
@@ -180,6 +202,7 @@ class LiveGlyphMonitorService : Service() {
                     }
 
                     val appState = GlyphRepository.state.value
+                    val appData = appState.data
                     val now = System.currentTimeMillis()
                     val pollInterval = when {
                         cachedState.screenOn -> 350L
@@ -190,11 +213,11 @@ class LiveGlyphMonitorService : Service() {
                     if (forced || now - lastCheckMs >= pollInterval) {
                         cachedState = DeviceStateReader.readCurrentState(
                             this@LiveGlyphMonitorService,
-                            allowAudioWhenScreenOff = appState.data.audioWaveOnScreenOff,
+                            allowAudioWhenScreenOff = appData.audioWaveOnScreenOff,
                         )
                         lastCheckMs = now
                     } else {
-                        // Always refresh time-sensitive 5s notification age & live download % immediately
+                        // Always refresh time-sensitive notification age & live download % immediately
                         val notif = OwogNotificationListener.lastNotification.value
                         val dl = OwogNotificationListener.activeDownload.value
                         val dlActive = dl != null && (now - dl.updatedAtMs) in 0L..15_000L
@@ -207,17 +230,73 @@ class LiveGlyphMonitorService : Service() {
                         )
                     }
 
-                    val anim = RuleEngine.resolveAnimation(
-                        state = cachedState,
-                        rules = appState.data.rules,
-                        animations = appState.allAnimations,
+                    val baseBrightness = if (cachedState.screenOn) {
+                        appData.masterBrightnessPercent
+                    } else {
+                        (appData.masterBrightnessPercent * 0.55f).toInt().coerceIn(15, 70)
+                    }
+                    val cal = Calendar.getInstance()
+                    val powerDecision = SmartPowerPolicy.evaluate(
+                        userPaused = appData.glyphPaused,
+                        pocketModeEnabled = appData.pocketModeEnabled,
+                        isProximityNear = sensorGuard?.isProximityNear == true,
+                        flipToGlyphOnly = appData.flipToGlyphOnly,
+                        isFaceDown = sensorGuard?.isFaceDown == true,
+                        schedule = appData.nightSchedule,
+                        currentHour = cal.get(Calendar.HOUR_OF_DAY),
+                        currentMinute = cal.get(Calendar.MINUTE),
+                        baseBrightnessPercent = baseBrightness,
                     )
+
+                    if (!powerDecision.allowOutput) {
+                        audioMonitor?.stop()
+                        if (!ledClearedForSuppression) {
+                            bridge?.clear()
+                            ledClearedForSuppression = true
+                        }
+                        GlyphRuntimeCoordinator.updateLiveStatus(
+                            LiveGlyphStatus(
+                                activeTrigger = null,
+                                activeAnimationId = null,
+                                activePackage = cachedState.activeMediaPackage ?: cachedState.foregroundPackage,
+                                suppressionReason = powerDecision.suppressionReason,
+                                batteryPercent = cachedState.batteryPercent,
+                                charging = cachedState.charging,
+                                musicPlaying = cachedState.musicPlaying,
+                            ),
+                        )
+                        waitOrWake(500L)
+                        continue
+                    }
+                    ledClearedForSuppression = false
+
+                    val notifWindowMs = appData.notificationDurationSec * 1_000L
+                    val byId = appState.allAnimations.associateBy { it.id }
+                    val matchedRule = RuleEngine.resolveRule(
+                        state = cachedState,
+                        rules = appData.rules,
+                        availableAnimationIds = byId.keys,
+                        notificationWindowMs = notifWindowMs,
+                    )
+                    val anim = matchedRule?.let { byId[it.animationId] }
                     if (anim?.id != lastAnimId) {
                         Log.i(
                             "OWogState",
                             "LIVE anim -> ${anim?.id} (charging=${cachedState.charging}, bat=${cachedState.batteryPercent}%, screen=${cachedState.screenOn}, music=${cachedState.musicPlaying}, fg=${cachedState.foregroundPackage})",
                         )
                     }
+
+                    GlyphRuntimeCoordinator.updateLiveStatus(
+                        LiveGlyphStatus(
+                            activeTrigger = matchedRule?.trigger,
+                            activeAnimationId = anim?.id,
+                            activePackage = cachedState.activeMediaPackage ?: cachedState.foregroundPackage,
+                            suppressionReason = null,
+                            batteryPercent = cachedState.batteryPercent,
+                            charging = cachedState.charging,
+                            musicPlaying = cachedState.musicPlaying,
+                        ),
+                    )
 
                     if (anim == null || anim.frames.isEmpty()) {
                         audioMonitor?.stop()
@@ -226,11 +305,7 @@ class LiveGlyphMonitorService : Service() {
                         continue
                     }
 
-                    val brightness = if (cachedState.screenOn) {
-                        appState.data.masterBrightnessPercent
-                    } else {
-                        (appState.data.masterBrightnessPercent * 0.55f).toInt().coerceIn(15, 70)
-                    }
+                    val brightness = powerDecision.effectiveBrightness
 
                     // Dynamic live download bar + real-time percentage
                     if (anim.id == PresetAnimations.ID_DOWNLOADING && cachedState.downloading) {

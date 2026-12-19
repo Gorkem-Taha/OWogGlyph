@@ -461,4 +461,183 @@ class OWogGlyphCoreTest {
         val ids = PresetAnimations.all().map { it.id }
         assertEquals(ids.size, ids.toSet().size)
     }
+
+    @Test
+    fun smartPowerPolicyHandlesPausePocketFlipAndOvernightSchedule() {
+        val overnightDim = NightScheduleConfig(
+            mode = NightScheduleMode.DIM,
+            startHour = 23,
+            startMinute = 0,
+            endHour = 7,
+            endMinute = 0,
+            dimBrightnessPercent = 15,
+        )
+        val overnightOff = overnightDim.copy(mode = NightScheduleMode.SLEEP_LED_OFF)
+        val daytimeOff = NightScheduleConfig(
+            mode = NightScheduleMode.SLEEP_LED_OFF,
+            startHour = 9,
+            startMinute = 0,
+            endHour = 17,
+            endMinute = 0,
+        )
+
+        // Overnight schedule wrap-around checks
+        assertTrue(SmartPowerPolicy.isWithinSchedule(23, 30, overnightDim))
+        assertTrue(SmartPowerPolicy.isWithinSchedule(2, 15, overnightDim))
+        assertFalse(SmartPowerPolicy.isWithinSchedule(7, 0, overnightDim))
+        assertFalse(SmartPowerPolicy.isWithinSchedule(14, 0, overnightDim))
+
+        // Daytime schedule checks
+        assertTrue(SmartPowerPolicy.isWithinSchedule(12, 0, daytimeOff))
+        assertFalse(SmartPowerPolicy.isWithinSchedule(20, 0, daytimeOff))
+
+        // User pause overrides everything
+        val paused = SmartPowerPolicy.evaluate(
+            userPaused = true,
+            pocketModeEnabled = false,
+            isProximityNear = false,
+            flipToGlyphOnly = false,
+            isFaceDown = false,
+            schedule = overnightDim,
+            currentHour = 14,
+            currentMinute = 0,
+            baseBrightnessPercent = 80,
+        )
+        assertFalse(paused.allowOutput)
+        assertEquals(PowerSuppressionReason.USER_PAUSED, paused.suppressionReason)
+
+        // Pocket mode suppresses LED when proximity is covered
+        val pocket = SmartPowerPolicy.evaluate(
+            userPaused = false,
+            pocketModeEnabled = true,
+            isProximityNear = true,
+            flipToGlyphOnly = false,
+            isFaceDown = false,
+            schedule = overnightDim,
+            currentHour = 14,
+            currentMinute = 0,
+            baseBrightnessPercent = 80,
+        )
+        assertFalse(pocket.allowOutput)
+        assertEquals(PowerSuppressionReason.POCKET_COVERED, pocket.suppressionReason)
+
+        // Flip to Glyph suppresses when face-up and allows when face-down
+        val faceUp = SmartPowerPolicy.evaluate(
+            userPaused = false,
+            pocketModeEnabled = false,
+            isProximityNear = false,
+            flipToGlyphOnly = true,
+            isFaceDown = false,
+            schedule = overnightDim,
+            currentHour = 14,
+            currentMinute = 0,
+            baseBrightnessPercent = 80,
+        )
+        assertFalse(faceUp.allowOutput)
+        assertEquals(PowerSuppressionReason.NOT_FACE_DOWN, faceUp.suppressionReason)
+
+        val faceDown = SmartPowerPolicy.evaluate(
+            userPaused = false,
+            pocketModeEnabled = false,
+            isProximityNear = false,
+            flipToGlyphOnly = true,
+            isFaceDown = true,
+            schedule = overnightDim,
+            currentHour = 14,
+            currentMinute = 0,
+            baseBrightnessPercent = 80,
+        )
+        assertTrue(faceDown.allowOutput)
+        assertEquals(80, faceDown.effectiveBrightness)
+
+        // Night DIM caps brightness; Night LED OFF suppresses output
+        val dimmed = SmartPowerPolicy.evaluate(
+            userPaused = false,
+            pocketModeEnabled = false,
+            isProximityNear = false,
+            flipToGlyphOnly = false,
+            isFaceDown = false,
+            schedule = overnightDim,
+            currentHour = 1,
+            currentMinute = 30,
+            baseBrightnessPercent = 80,
+        )
+        assertTrue(dimmed.allowOutput)
+        assertEquals(15, dimmed.effectiveBrightness)
+
+        val nightOff = SmartPowerPolicy.evaluate(
+            userPaused = false,
+            pocketModeEnabled = false,
+            isProximityNear = false,
+            flipToGlyphOnly = false,
+            isFaceDown = false,
+            schedule = overnightOff,
+            currentHour = 23,
+            currentMinute = 45,
+            baseBrightnessPercent = 80,
+        )
+        assertFalse(nightOff.allowOutput)
+        assertEquals(PowerSuppressionReason.NIGHT_OFF, nightOff.suppressionReason)
+    }
+
+    @Test
+    fun customNotificationWindowAndAnyNotificationFallbackAndV4Migration() {
+        val presets = PresetAnimations.all()
+        val rulesWithAnyEnabled = PresetAnimations.defaultRules().map { r ->
+            if (r.trigger == GlyphTrigger.ANY_NOTIFICATION) r.copy(enabled = true) else r
+        }
+
+        // Unknown app notification triggers ANY_NOTIFICATION within custom 10s window
+        assertEquals(
+            PresetAnimations.ID_HEARTBEAT,
+            RuleEngine.resolveAnimation(
+                DeviceState(
+                    screenOn = true,
+                    lastNotificationPackage = "com.example.delivery",
+                    lastNotificationAgeMs = 8_500L,
+                ),
+                rulesWithAnyEnabled,
+                presets,
+                notificationWindowMs = 10_000L,
+            )?.id,
+        )
+
+        // Expires after custom 10s window
+        assertEquals(
+            PresetAnimations.ID_AWAKE_EYES,
+            RuleEngine.resolveAnimation(
+                DeviceState(
+                    screenOn = true,
+                    lastNotificationPackage = "com.example.delivery",
+                    lastNotificationAgeMs = 10_500L,
+                ),
+                rulesWithAnyEnabled,
+                presets,
+                notificationWindowMs = 10_000L,
+            )?.id,
+        )
+
+        // Dedicated WhatsApp notification rule (110) still beats ANY_NOTIFICATION (105)
+        assertEquals(
+            PresetAnimations.ID_WHATSAPP,
+            RuleEngine.resolveAnimation(
+                DeviceState(
+                    screenOn = true,
+                    lastNotificationPackage = "com.whatsapp",
+                    lastNotificationAgeMs = 2_000L,
+                ),
+                rulesWithAnyEnabled,
+                presets,
+                notificationWindowMs = 10_000L,
+            )?.id,
+        )
+
+        // Store migration v3 -> v4 adds disabled ANY_NOTIFICATION rule cleanly
+        val v3Rules = PresetAnimations.defaultRules().filterNot { it.trigger == GlyphTrigger.ANY_NOTIFICATION }
+        val migrated = GlyphRepository.migrateStoreIfNeeded(GlyphStoreData(schemaVersion = 3, rules = v3Rules))
+        assertEquals(GlyphStoreData.CURRENT_STORE_SCHEMA, migrated.schemaVersion)
+        val anyRule = migrated.rules.firstOrNull { it.trigger == GlyphTrigger.ANY_NOTIFICATION }
+        assertNotNull(anyRule)
+        assertFalse(anyRule!!.enabled)
+    }
 }

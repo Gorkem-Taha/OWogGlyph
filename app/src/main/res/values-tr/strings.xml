@@ -167,8 +167,36 @@
     <!-- Triggers -->
     <string name="trigger_in_call_title">Aramada / Konuşuyor</string>
     <string name="trigger_in_call_sub">Telefon veya WhatsApp/Discord sesli görüşmesindeyken</string>
-    <string name="trigger_app_notif_title">Uygulama Bildirimi (5 sn)</string>
-    <string name="trigger_app_notif_sub">Seçili uygulamadan bildirim geldiğinde 5 sn yanar</string>
+    <string name="trigger_app_notif_title">Uygulama Bildirimi</string>
+    <string name="trigger_app_notif_sub">Seçili uygulamadan bildirim geldiğinde belirlenen süre yanar</string>
+    <string name="trigger_any_notif_title">Genel Bildirim (Tüm Uygulamalar)</string>
+    <string name="trigger_any_notif_sub">Özel kuralı olmayan herhangi bir uygulamadan bildirim gelince</string>
+
+    <!-- Live hero card & Smart Power controls -->
+    <string name="hero_live_label">ŞU AN LED\'DE</string>
+    <string name="hero_standby_label">BEKLEMEDE</string>
+    <string name="hero_paused_label">DURAKLATILDI</string>
+    <string name="hero_action_pause">Duraklat</string>
+    <string name="hero_action_resume">Devam Et</string>
+    <string name="hero_standby_hint">Arka LED\'i yönetmek için Canlı Mod\'u veya Glyph Toy\'u aç</string>
+    <string name="suppress_user_paused">Kullanıcı tarafından duraklatıldı</string>
+    <string name="suppress_pocket">Cep Modu aktif (LED kapalı)</string>
+    <string name="suppress_not_face_down">Yüzüstü konum bekleniyor (Flip to Glyph)</string>
+    <string name="suppress_night_off">Gece sessiz saatler (LED kapalı)</string>
+
+    <string name="power_card_title">Akıllı Güç &amp; Sensörler</string>
+    <string name="pocket_mode_title">Cep Modu</string>
+    <string name="pocket_mode_desc">Yakınlık sensörü kapalıyken (cepte) LED\'i otomatik söndürür</string>
+    <string name="flip_glyph_title">Sadece Yüzüstü (Flip to Glyph)</string>
+    <string name="flip_glyph_desc">Telefon sadece yüzüstü masadayken arka LED\'i yakar</string>
+    <string name="night_schedule_title">Gece / Sessiz Saat Zamanlayıcısı</string>
+    <string name="night_mode_off">Kapalı</string>
+    <string name="night_mode_dim" formatted="false">Kısık (%15)</string>
+    <string name="night_mode_led_off">LED Kapalı</string>
+    <string name="night_start_time">Başlangıç: %1$s</string>
+    <string name="night_end_time">Bitiş: %1$s</string>
+    <string name="notif_duration_title">Bildirim LED Süresi</string>
+    <string name="notif_duration_value">%1$d sn</string>
     <string name="trigger_downloading_title" formatted="false">İndirme Yapılıyor (% Bar)</string>
     <string name="trigger_downloading_sub">Dosya/uygulama indirirken canlı yüzde ve dolum barı</string>
     <string name="trigger_typing_title">Yazı Yazıyor</string>

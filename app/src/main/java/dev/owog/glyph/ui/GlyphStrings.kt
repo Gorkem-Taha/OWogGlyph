@@ -16,12 +16,14 @@ import androidx.core.content.ContextCompat
 import dev.owog.glyph.R
 import dev.owog.glyph.core.GlyphAnimation
 import dev.owog.glyph.core.GlyphTrigger
+import dev.owog.glyph.core.PowerSuppressionReason
 import dev.owog.glyph.core.PresetAnimations
 
 @StringRes
 fun GlyphTrigger.titleRes(): Int = when (this) {
     GlyphTrigger.IN_CALL -> R.string.trigger_in_call_title
     GlyphTrigger.APP_NOTIFICATION -> R.string.trigger_app_notif_title
+    GlyphTrigger.ANY_NOTIFICATION -> R.string.trigger_any_notif_title
     GlyphTrigger.DOWNLOADING -> R.string.trigger_downloading_title
     GlyphTrigger.TYPING -> R.string.trigger_typing_title
     GlyphTrigger.MUSIC_PLAYING -> R.string.trigger_music_title
@@ -36,6 +38,7 @@ fun GlyphTrigger.titleRes(): Int = when (this) {
 fun GlyphTrigger.subtitleRes(): Int = when (this) {
     GlyphTrigger.IN_CALL -> R.string.trigger_in_call_sub
     GlyphTrigger.APP_NOTIFICATION -> R.string.trigger_app_notif_sub
+    GlyphTrigger.ANY_NOTIFICATION -> R.string.trigger_any_notif_sub
     GlyphTrigger.DOWNLOADING -> R.string.trigger_downloading_sub
     GlyphTrigger.TYPING -> R.string.trigger_typing_sub
     GlyphTrigger.MUSIC_PLAYING -> R.string.trigger_music_sub
@@ -44,6 +47,14 @@ fun GlyphTrigger.subtitleRes(): Int = when (this) {
     GlyphTrigger.DND_NIGHT -> R.string.trigger_dnd_sub
     GlyphTrigger.SCREEN_OFF_AOD -> R.string.trigger_screen_off_sub
     GlyphTrigger.SCREEN_ON -> R.string.trigger_screen_on_sub
+}
+
+@Composable
+fun PowerSuppressionReason.localizedLabel(): String = when (this) {
+    PowerSuppressionReason.USER_PAUSED -> stringResource(R.string.suppress_user_paused)
+    PowerSuppressionReason.POCKET_COVERED -> stringResource(R.string.suppress_pocket)
+    PowerSuppressionReason.NOT_FACE_DOWN -> stringResource(R.string.suppress_not_face_down)
+    PowerSuppressionReason.NIGHT_OFF -> stringResource(R.string.suppress_night_off)
 }
 
 @Composable

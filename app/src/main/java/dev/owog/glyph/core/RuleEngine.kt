@@ -22,6 +22,7 @@ enum class AudioWaveMode(val displayTitleTr: String, val subtitleTr: String) {
 enum class GlyphTrigger(val displayTitleTr: String, val subtitleTr: String, val defaultPriority: Int) {
     IN_CALL("Aramada / Konuşuyor", "Telefon veya WhatsApp/Discord sesli görüşmesindeyken", 120),
     APP_NOTIFICATION("Uygulama Bildirimi (5 sn)", "Seçili uygulamadan bildirim geldiğinde 5 sn yanar", 110),
+    ANY_NOTIFICATION("Genel Bildirim (Tüm Uygulamalar)", "Özel kuralı olmayan herhangi bir uygulamadan bildirim gelince", 105),
     DOWNLOADING("İndirme Yapılıyor (% Bar)", "Dosya/uygulama indirirken canlı yüzde ve dolum barı", 95),
     TYPING("Yazı Yazıyor", "Klavyede yazı yazarken (isteğe bağlı erişilebilirlik)", 90),
     MUSIC_PLAYING("Müzik / Ses Çalıyor", "Ortada ses gelen uygulamanın logosu, kenarlarda canlı dalga", 85),
@@ -74,31 +75,38 @@ object RuleEngine {
         state: DeviceState,
         rules: List<GlyphRule>,
         availableAnimationIds: Set<String>,
+        notificationWindowMs: Long = NOTIFICATION_WINDOW_MS,
     ): GlyphRule? {
+        val safeWindow = notificationWindowMs.coerceIn(1_000L, 60_000L)
         val activeRules = rules
             .filter { it.enabled && it.animationId in availableAnimationIds }
             .sortedByDescending { it.priority }
 
-        return activeRules.firstOrNull { rule -> matches(rule, state) }
+        return activeRules.firstOrNull { rule -> matches(rule, state, safeWindow) }
     }
 
     fun resolveAnimation(
         state: DeviceState,
         rules: List<GlyphRule>,
         animations: List<GlyphAnimation>,
+        notificationWindowMs: Long = NOTIFICATION_WINDOW_MS,
     ): GlyphAnimation? {
         val byId = animations.associateBy { it.id }
-        val rule = resolveRule(state, rules, byId.keys) ?: return null
+        val rule = resolveRule(state, rules, byId.keys, notificationWindowMs) ?: return null
         return byId[rule.animationId]
     }
 
-    private fun matches(rule: GlyphRule, state: DeviceState): Boolean = when (rule.trigger) {
+    private fun matches(rule: GlyphRule, state: DeviceState, notificationWindowMs: Long): Boolean = when (rule.trigger) {
         GlyphTrigger.IN_CALL -> state.inCall
 
         GlyphTrigger.APP_NOTIFICATION ->
             !rule.targetPackage.isNullOrBlank() &&
                 state.lastNotificationPackage == rule.targetPackage &&
-                state.lastNotificationAgeMs in 0..NOTIFICATION_WINDOW_MS
+                state.lastNotificationAgeMs in 0..notificationWindowMs
+
+        GlyphTrigger.ANY_NOTIFICATION ->
+            !state.lastNotificationPackage.isNullOrBlank() &&
+                state.lastNotificationAgeMs in 0..notificationWindowMs
 
         GlyphTrigger.DOWNLOADING -> state.downloading
 

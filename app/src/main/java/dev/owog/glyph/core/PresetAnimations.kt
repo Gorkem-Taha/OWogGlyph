@@ -70,6 +70,7 @@ object PresetAnimations {
     fun defaultRules(): List<GlyphRule> = listOf(
         // System state rules
         GlyphRule("rule_state_in_call", GlyphTrigger.IN_CALL, animationId = ID_PHONE_CALL),
+        GlyphRule("rule_state_any_notification", GlyphTrigger.ANY_NOTIFICATION, animationId = ID_HEARTBEAT, enabled = false),
         GlyphRule("rule_state_downloading", GlyphTrigger.DOWNLOADING, animationId = ID_DOWNLOADING),
         GlyphRule("rule_state_typing", GlyphTrigger.TYPING, animationId = ID_TYPING),
         GlyphRule("rule_state_charging", GlyphTrigger.CHARGING, animationId = ID_PLASMA_BATTERY),

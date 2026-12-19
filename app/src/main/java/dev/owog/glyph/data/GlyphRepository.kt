@@ -10,6 +10,7 @@ import dev.owog.glyph.core.GlyphFrame
 import dev.owog.glyph.core.GlyphRule
 import dev.owog.glyph.core.GlyphTrigger
 import dev.owog.glyph.core.MatrixGeometry
+import dev.owog.glyph.core.NightScheduleConfig
 import dev.owog.glyph.core.PresetAnimations
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +27,11 @@ data class GlyphStoreData(
     val liveMonitorEnabled: Boolean = false,
     val autoStartOnBoot: Boolean = true,
     val onboardingCompleted: Boolean = false,
+    val glyphPaused: Boolean = false,
+    val pocketModeEnabled: Boolean = true,
+    val flipToGlyphOnly: Boolean = false,
+    val nightSchedule: NightScheduleConfig = NightScheduleConfig(),
+    val notificationDurationSec: Int = 5,
     val selectedToyAnimationId: String? = null, // null = automatic rule engine
     val audioWaveMode: AudioWaveMode = AudioWaveMode.AUTO_SYNC,
     val audioWaveOnScreenOff: Boolean = true,
@@ -33,7 +39,7 @@ data class GlyphStoreData(
     val rules: List<GlyphRule> = PresetAnimations.defaultRules(),
 ) {
     companion object {
-        const val CURRENT_STORE_SCHEMA = 3
+        const val CURRENT_STORE_SCHEMA = 4
     }
 }
 
@@ -114,8 +120,25 @@ object GlyphRepository {
                 }
             }
             current = current.copy(
-                schemaVersion = GlyphStoreData.CURRENT_STORE_SCHEMA,
+                schemaVersion = 3,
                 rules = upgradedRules,
+            )
+        }
+        if (current.schemaVersion < 4) {
+            val hasAnyNotif = current.rules.any { it.trigger == GlyphTrigger.ANY_NOTIFICATION && it.targetPackage == null }
+            val nextRules = if (hasAnyNotif) {
+                current.rules
+            } else {
+                current.rules + GlyphRule(
+                    id = "rule_state_any_notification",
+                    trigger = GlyphTrigger.ANY_NOTIFICATION,
+                    animationId = PresetAnimations.ID_HEARTBEAT,
+                    enabled = false,
+                )
+            }
+            current = current.copy(
+                schemaVersion = GlyphStoreData.CURRENT_STORE_SCHEMA,
+                rules = nextRules,
             )
         }
         return current
@@ -148,6 +171,26 @@ object GlyphRepository {
 
     fun setOnboardingCompleted(completed: Boolean) = update {
         it.copy(onboardingCompleted = completed)
+    }
+
+    fun setGlyphPaused(paused: Boolean) = update {
+        it.copy(glyphPaused = paused)
+    }
+
+    fun setPocketModeEnabled(enabled: Boolean) = update {
+        it.copy(pocketModeEnabled = enabled)
+    }
+
+    fun setFlipToGlyphOnly(enabled: Boolean) = update {
+        it.copy(flipToGlyphOnly = enabled)
+    }
+
+    fun setNightSchedule(schedule: NightScheduleConfig) = update {
+        it.copy(nightSchedule = schedule)
+    }
+
+    fun setNotificationDurationSec(seconds: Int) = update {
+        it.copy(notificationDurationSec = seconds.coerceIn(3, 15))
     }
 
     fun setSelectedToyAnimation(animationId: String?) = update {

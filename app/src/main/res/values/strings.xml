@@ -167,8 +167,36 @@
     <!-- Triggers -->
     <string name="trigger_in_call_title">In Call / Talking</string>
     <string name="trigger_in_call_sub">During phone, WhatsApp, or Discord voice calls</string>
-    <string name="trigger_app_notif_title">App Notification (5s)</string>
-    <string name="trigger_app_notif_sub">Lights up for 5 seconds when a chosen app notifies</string>
+    <string name="trigger_app_notif_title">App Notification</string>
+    <string name="trigger_app_notif_sub">Lights up when a chosen app sends a notification</string>
+    <string name="trigger_any_notif_title">All Notifications (Fallback)</string>
+    <string name="trigger_any_notif_sub">Default animation for any app without a dedicated rule</string>
+
+    <!-- Live hero card & Smart Power controls -->
+    <string name="hero_live_label">LIVE ON LED</string>
+    <string name="hero_standby_label">STANDBY</string>
+    <string name="hero_paused_label">PAUSED</string>
+    <string name="hero_action_pause">Pause</string>
+    <string name="hero_action_resume">Resume</string>
+    <string name="hero_standby_hint">Turn on Live Mode or activate Glyph Toy to drive back LEDs</string>
+    <string name="suppress_user_paused">Paused by user</string>
+    <string name="suppress_pocket">Pocket Mode active (LED off)</string>
+    <string name="suppress_not_face_down">Waiting for face-down (Flip to Glyph)</string>
+    <string name="suppress_night_off">Night quiet hours (LED off)</string>
+
+    <string name="power_card_title">Smart Power &amp; Sensors</string>
+    <string name="pocket_mode_title">Pocket Mode</string>
+    <string name="pocket_mode_desc">Automatically turns LEDs off when proximity sensor is covered</string>
+    <string name="flip_glyph_title">Flip to Glyph Only</string>
+    <string name="flip_glyph_desc">Light back LEDs only when phone is placed face-down</string>
+    <string name="night_schedule_title">Night / Quiet Schedule</string>
+    <string name="night_mode_off">Off</string>
+    <string name="night_mode_dim" formatted="false">Dim (15%)</string>
+    <string name="night_mode_led_off">LED Off</string>
+    <string name="night_start_time">Start: %1$s</string>
+    <string name="night_end_time">End: %1$s</string>
+    <string name="notif_duration_title">Notification LED Duration</string>
+    <string name="notif_duration_value">%1$d s</string>
     <string name="trigger_downloading_title" formatted="false">Downloading (% Bar)</string>
     <string name="trigger_downloading_sub">Live percentage and filling bar during file/app downloads</string>
     <string name="trigger_typing_title">Typing</string>
