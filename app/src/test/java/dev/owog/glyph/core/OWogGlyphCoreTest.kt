@@ -640,4 +640,75 @@ class OWogGlyphCoreTest {
         assertNotNull(anyRule)
         assertFalse(anyRule!!.enabled)
     }
+
+    @Test
+    fun pixelEditorOpsBrushSymmetryFloodFillShiftShapesAndLuma() {
+        val empty = GlyphFrame(MatrixGeometry.emptyPixels(), 180)
+
+        // Symmetry brush paints both (5, 12) and mirrored (19, 12)
+        val sym = PixelEditorOps.paintBrush(empty, 5, 12, 255, mirrorHorizontal = true)
+        assertEquals(255, sym.pixels[MatrixGeometry.indexOf(5, 12)])
+        assertEquals(255, sym.pixels[MatrixGeometry.indexOf(19, 12)])
+
+        // Shift moves pixel cleanly (+2 right, -1 up)
+        val shifted = PixelEditorOps.shift(sym, dx = 2, dy = -1)
+        assertEquals(255, shifted.pixels[MatrixGeometry.indexOf(7, 11)])
+        assertEquals(0, shifted.pixels[MatrixGeometry.indexOf(5, 12)])
+
+        // Draw enclosed 5x5 box around center (10..14, 10..14) and flood-fill interior only
+        var boxed = empty
+        boxed = PixelEditorOps.drawLine(boxed, 10, 10, 14, 10, 255)
+        boxed = PixelEditorOps.drawLine(boxed, 10, 14, 14, 14, 255)
+        boxed = PixelEditorOps.drawLine(boxed, 10, 10, 10, 14, 255)
+        boxed = PixelEditorOps.drawLine(boxed, 14, 10, 14, 14, 255)
+        val filled = PixelEditorOps.floodFill(boxed, 12, 12, 160)
+        assertEquals(160, filled.pixels[MatrixGeometry.indexOf(12, 12)])
+        assertEquals(160, filled.pixels[MatrixGeometry.indexOf(11, 11)])
+        assertEquals(0, filled.pixels[MatrixGeometry.indexOf(8, 12)]) // outside box untouched
+        assertEquals(0, filled.pixels[MatrixGeometry.indexOf(0, 0)]) // outside circular mask
+
+        // Circle outline draws pixels around given radius without filling center
+        val circle = PixelEditorOps.drawCircleOutline(empty, 12, 12, 17, 12, 255)
+        assertEquals(0, circle.pixels[MatrixGeometry.indexOf(12, 12)])
+        assertEquals(255, circle.pixels[MatrixGeometry.indexOf(17, 12)])
+        assertEquals(255, circle.pixels[MatrixGeometry.indexOf(7, 12)])
+        assertEquals(255, circle.pixels[MatrixGeometry.indexOf(12, 7)])
+        assertEquals(255, circle.pixels[MatrixGeometry.indexOf(12, 17)])
+
+        // Luma conversion applies threshold, invert, and circular mask
+        val luma = IntArray(MatrixGeometry.PIXEL_COUNT) { 200 }
+        val normalPixels = PixelEditorOps.convertLumaToPixels(luma, threshold = 50, contrast = 1.0f, invert = false)
+        assertEquals(200, normalPixels[MatrixGeometry.indexOf(12, 12)])
+        assertEquals(0, normalPixels[MatrixGeometry.indexOf(0, 0)])
+        val invertedPixels = PixelEditorOps.convertLumaToPixels(luma, threshold = 100, contrast = 1.0f, invert = true)
+        assertEquals(0, invertedPixels[MatrixGeometry.indexOf(12, 12)]) // 255-200=55 < 100 -> 0
+    }
+
+    @Test
+    fun editorHistorySupportsUndoRedoBranchingAndMaxCap() {
+        val h = EditorHistory("s0", maxEntries = 3)
+        assertFalse(h.canUndo)
+        assertFalse(h.canRedo)
+
+        h.push("s1")
+        h.push("s2")
+        h.push("s3")
+        h.push("s4") // s0 evicted because maxEntries = 3
+        assertEquals("s4", h.current)
+        assertTrue(h.canUndo)
+
+        assertEquals("s3", h.undo())
+        assertEquals("s2", h.undo())
+        assertTrue(h.canRedo)
+        assertEquals("s3", h.redo())
+
+        // Pushing after undo clears redo branch
+        h.push("s3_alt")
+        assertFalse(h.canRedo)
+        assertEquals("s3_alt", h.current)
+        assertEquals("s3", h.undo())
+        assertEquals("s2", h.undo())
+        assertEquals("s1", h.undo())
+        assertNull(h.undo()) // s0 was capped out
+    }
 }

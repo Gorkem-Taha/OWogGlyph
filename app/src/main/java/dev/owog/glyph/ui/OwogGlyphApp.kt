@@ -5,7 +5,6 @@ import android.app.TimePickerDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
@@ -35,8 +34,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -77,9 +82,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -102,21 +109,27 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.owog.glyph.R
 import dev.owog.glyph.core.AudioGlyphRenderer
 import dev.owog.glyph.core.AudioWaveMode
+import dev.owog.glyph.core.EditorHistory
+import dev.owog.glyph.core.EditorTool
 import dev.owog.glyph.core.GlyphAnimation
 import dev.owog.glyph.core.GlyphCodec
 import dev.owog.glyph.core.GlyphFrame
 import dev.owog.glyph.core.GlyphTrigger
 import dev.owog.glyph.core.MatrixGeometry
 import dev.owog.glyph.core.NightScheduleMode
+import dev.owog.glyph.core.PixelEditorOps
 import dev.owog.glyph.core.PixelFont
 import dev.owog.glyph.core.PixelFontSize
 import dev.owog.glyph.core.SmartPowerPolicy
+import dev.owog.glyph.data.AnimatedMediaImporter
+import dev.owog.glyph.data.DecodedMediaImport
 import dev.owog.glyph.data.GlyphAppState
 import dev.owog.glyph.data.GlyphRepository
 import dev.owog.glyph.service.GlyphHardwareBridge
 import dev.owog.glyph.service.GlyphRuntimeCoordinator
 import dev.owog.glyph.service.LiveGlyphMonitorService
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
@@ -1187,6 +1200,7 @@ private fun EditorScreen(
     onSaved: () -> Unit,
 ) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val defaultName = stringResource(R.string.editor_default_name)
     val initialLocalizedName = initialAnimation?.localizedName()
 
@@ -1208,22 +1222,52 @@ private fun EditorScreen(
             },
         )
     }
-    var frames by remember(initialAnimation?.id) {
-        mutableStateOf(
-            initialAnimation?.frames?.ifEmpty { null }
-                ?: listOf(GlyphFrame(MatrixGeometry.emptyPixels(), 200)),
-        )
+    val initialFrames = remember(initialAnimation?.id) {
+        initialAnimation?.frames?.ifEmpty { null }
+            ?: listOf(GlyphFrame(MatrixGeometry.emptyPixels(), 200))
     }
+    val history = remember(initialAnimation?.id) { EditorHistory(initialFrames) }
+    var frames by remember(initialAnimation?.id) { mutableStateOf(initialFrames) }
+    var historyVersion by remember(initialAnimation?.id) { mutableIntStateOf(0) }
+
     var selectedFrameIdx by remember(initialAnimation?.id) { mutableIntStateOf(0) }
     var brushBrightness by remember { mutableIntStateOf(255) }
+    var activeTool by remember { mutableStateOf(EditorTool.BRUSH) }
+    var onionSkinEnabled by remember { mutableStateOf(false) }
+    var mirrorDrawEnabled by remember { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(false) }
     var liveOnHardware by remember { mutableStateOf(false) }
     var showTextDialog by remember { mutableStateOf(false) }
+    var pendingMediaImport by remember { mutableStateOf<DecodedMediaImport?>(null) }
+
+    // Transient stroke state for Line/Circle live preview and single-step Brush Undo
+    var strokeOrigin by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var strokeBaseFrame by remember { mutableStateOf<GlyphFrame?>(null) }
+    var strokePreviewFrame by remember { mutableStateOf<GlyphFrame?>(null) }
 
     val safeIdx = selectedFrameIdx.coerceIn(0, (frames.size - 1).coerceAtLeast(0))
     val currentFrame = frames[safeIdx]
+    val displayedFrame = strokePreviewFrame ?: currentFrame
+    val onionFrame = if (onionSkinEnabled && safeIdx > 0) frames[safeIdx - 1] else null
 
     val previewBridge = remember { GlyphHardwareBridge(context, GlyphHardwareBridge.Mode.APP_LIVE) }
+
+    fun commitFrames(nextFrames: List<GlyphFrame>, nextIdx: Int = safeIdx) {
+        history.push(nextFrames)
+        frames = nextFrames
+        selectedFrameIdx = nextIdx.coerceIn(0, (nextFrames.size - 1).coerceAtLeast(0))
+        historyVersion++
+        if (liveOnHardware) {
+            previewBridge.renderFrame(nextFrames[selectedFrameIdx], masterBrightness)
+        }
+    }
+
+    fun commitSingleFrame(nextFrame: GlyphFrame) {
+        val updated = frames.toMutableList()
+        updated[safeIdx] = nextFrame
+        commitFrames(updated, safeIdx)
+    }
+
     DisposableEffect(liveOnHardware) {
         GlyphRuntimeCoordinator.setEditorLivePreviewActive(liveOnHardware)
         if (liveOnHardware) {
@@ -1239,30 +1283,21 @@ private fun EditorScreen(
         }
     }
 
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+    val mediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
-            runCatching {
-                context.contentResolver.openInputStream(uri)?.use { stream ->
-                    val bmp = BitmapFactory.decodeStream(stream)
-                    if (bmp != null) {
-                        val importedFrame = GlyphRepository.bitmapToGlyphFrame(bmp, currentFrame.durationMs)
-                        val updated = frames.toMutableList()
-                        updated[safeIdx] = importedFrame
-                        frames = updated
-                        if (liveOnHardware) previewBridge.renderFrame(importedFrame, masterBrightness)
-                        Toast.makeText(
-                            context,
-                            context.getString(R.string.editor_image_imported_toast),
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                    }
+            coroutineScope.launch {
+                val decoded = withContext(Dispatchers.IO) {
+                    AnimatedMediaImporter.decodeUri(context, uri)
                 }
-            }.onFailure {
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.editor_image_error_toast, it.message.orEmpty()),
-                    Toast.LENGTH_SHORT,
-                ).show()
+                decoded.onSuccess { result ->
+                    pendingMediaImport = result
+                }.onFailure { err ->
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.editor_image_error_toast, err.message.orEmpty()),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
             }
         }
     }
@@ -1272,7 +1307,7 @@ private fun EditorScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1282,11 +1317,50 @@ private fun EditorScreen(
             Text(
                 stringResource(R.string.editor_title),
                 color = NothingColors.TextPrimary,
-                fontSize = 20.sp,
+                fontSize = 19.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Read historyVersion to recompose Undo/Redo enablement
+                val canUndo = remember(historyVersion) { history.canUndo }
+                val canRedo = remember(historyVersion) { history.canRedo }
+                IconButton(
+                    onClick = {
+                        history.undo()?.let { restored ->
+                            frames = restored
+                            selectedFrameIdx = selectedFrameIdx.coerceIn(0, (restored.size - 1).coerceAtLeast(0))
+                            historyVersion++
+                            if (liveOnHardware) previewBridge.renderFrame(restored[selectedFrameIdx], masterBrightness)
+                        }
+                    },
+                    enabled = canUndo,
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.Undo,
+                        contentDescription = stringResource(R.string.cd_undo),
+                        tint = if (canUndo) NothingColors.TextPrimary else NothingColors.Border,
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        history.redo()?.let { restored ->
+                            frames = restored
+                            selectedFrameIdx = selectedFrameIdx.coerceIn(0, (restored.size - 1).coerceAtLeast(0))
+                            historyVersion++
+                            if (liveOnHardware) previewBridge.renderFrame(restored[selectedFrameIdx], masterBrightness)
+                        }
+                    },
+                    enabled = canRedo,
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.Redo,
+                        contentDescription = stringResource(R.string.cd_redo),
+                        tint = if (canRedo) NothingColors.TextPrimary else NothingColors.Border,
+                    )
+                }
                 FilterChip(
                     selected = liveOnHardware,
                     onClick = { liveOnHardware = !liveOnHardware },
@@ -1320,7 +1394,7 @@ private fun EditorScreen(
                         onSaved()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = NothingColors.Red),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                 ) {
                     Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
@@ -1349,16 +1423,132 @@ private fun EditorScreen(
                 )
             } else {
                 GlyphMatrixCanvas(
-                    frame = currentFrame,
+                    frame = displayedFrame,
                     modifier = Modifier.size(285.dp),
                     interactive = true,
-                    onPaintPixel = { x, y ->
-                        val updatedFrame = currentFrame.withPixel(x, y, brushBrightness)
-                        val updated = frames.toMutableList()
-                        updated[safeIdx] = updatedFrame
-                        frames = updated
-                        if (liveOnHardware) previewBridge.renderFrame(updatedFrame, masterBrightness)
+                    onionSkinFrame = onionFrame,
+                    onStrokeStart = { x, y ->
+                        strokeOrigin = Pair(x, y)
+                        strokeBaseFrame = currentFrame
+                        when (activeTool) {
+                            EditorTool.BRUSH -> {
+                                val next = PixelEditorOps.paintBrush(
+                                    currentFrame,
+                                    x,
+                                    y,
+                                    brushBrightness,
+                                    mirrorDrawEnabled,
+                                )
+                                strokePreviewFrame = next
+                                if (liveOnHardware) previewBridge.renderFrame(next, masterBrightness)
+                            }
+                            EditorTool.FILL -> {
+                                val filled = PixelEditorOps.floodFill(currentFrame, x, y, brushBrightness)
+                                strokePreviewFrame = filled
+                                if (liveOnHardware) previewBridge.renderFrame(filled, masterBrightness)
+                            }
+                            EditorTool.LINE -> {
+                                val preview = PixelEditorOps.drawLine(
+                                    currentFrame,
+                                    x,
+                                    y,
+                                    x,
+                                    y,
+                                    brushBrightness,
+                                    mirrorDrawEnabled,
+                                )
+                                strokePreviewFrame = preview
+                            }
+                            EditorTool.CIRCLE -> {
+                                val preview = PixelEditorOps.drawCircleOutline(
+                                    currentFrame,
+                                    x,
+                                    y,
+                                    x,
+                                    y,
+                                    brushBrightness,
+                                )
+                                strokePreviewFrame = preview
+                            }
+                        }
                     },
+                    onStrokeMove = { x, y ->
+                        val base = strokeBaseFrame ?: currentFrame
+                        val origin = strokeOrigin ?: Pair(x, y)
+                        when (activeTool) {
+                            EditorTool.BRUSH -> {
+                                val working = strokePreviewFrame ?: base
+                                val next = PixelEditorOps.paintBrush(
+                                    working,
+                                    x,
+                                    y,
+                                    brushBrightness,
+                                    mirrorDrawEnabled,
+                                )
+                                strokePreviewFrame = next
+                                if (liveOnHardware) previewBridge.renderFrame(next, masterBrightness)
+                            }
+                            EditorTool.FILL -> Unit
+                            EditorTool.LINE -> {
+                                val preview = PixelEditorOps.drawLine(
+                                    base,
+                                    origin.first,
+                                    origin.second,
+                                    x,
+                                    y,
+                                    brushBrightness,
+                                    mirrorDrawEnabled,
+                                )
+                                strokePreviewFrame = preview
+                                if (liveOnHardware) previewBridge.renderFrame(preview, masterBrightness)
+                            }
+                            EditorTool.CIRCLE -> {
+                                val preview = PixelEditorOps.drawCircleOutline(
+                                    base,
+                                    origin.first,
+                                    origin.second,
+                                    x,
+                                    y,
+                                    brushBrightness,
+                                )
+                                strokePreviewFrame = preview
+                                if (liveOnHardware) previewBridge.renderFrame(preview, masterBrightness)
+                            }
+                        }
+                    },
+                    onStrokeEnd = {
+                        val finished = strokePreviewFrame
+                        strokeOrigin = null
+                        strokeBaseFrame = null
+                        strokePreviewFrame = null
+                        if (finished != null && finished != currentFrame) {
+                            commitSingleFrame(finished)
+                        }
+                    },
+                )
+            }
+        }
+
+        // Drawing mode selector: Brush / Fill / Line / Circle
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            listOf(
+                EditorTool.BRUSH to stringResource(R.string.tool_brush),
+                EditorTool.FILL to stringResource(R.string.tool_fill),
+                EditorTool.LINE to stringResource(R.string.tool_line),
+                EditorTool.CIRCLE to stringResource(R.string.tool_circle),
+            ).forEach { (tool, label) ->
+                FilterChip(
+                    selected = activeTool == tool,
+                    onClick = { activeTool = tool },
+                    label = { Text(label, fontSize = 11.sp) },
+                    modifier = Modifier.weight(1f),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = NothingColors.Red,
+                        selectedLabelColor = Color.White,
+                    ),
                 )
             }
         }
@@ -1366,7 +1556,7 @@ private fun EditorScreen(
         // Brightness brush selector (0 / 75 / 160 / 255)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val tones = listOf(
@@ -1386,6 +1576,57 @@ private fun EditorScreen(
                         selectedLabelColor = Color.White,
                     ),
                 )
+            }
+        }
+
+        // Assist toggles + 4-way Shift bar
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FilterChip(
+                selected = onionSkinEnabled,
+                onClick = { onionSkinEnabled = !onionSkinEnabled },
+                label = { Text(stringResource(R.string.tool_onion_skin), fontSize = 11.sp) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = NothingColors.Red,
+                    selectedLabelColor = Color.White,
+                ),
+            )
+            FilterChip(
+                selected = mirrorDrawEnabled,
+                onClick = { mirrorDrawEnabled = !mirrorDrawEnabled },
+                label = { Text(stringResource(R.string.tool_symmetry), fontSize = 11.sp) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = NothingColors.Red,
+                    selectedLabelColor = Color.White,
+                ),
+            )
+            Spacer(Modifier.weight(1f))
+            IconButton(
+                onClick = { commitSingleFrame(PixelEditorOps.shift(currentFrame, -1, 0)) },
+                modifier = Modifier.size(32.dp),
+            ) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_shift_left), tint = NothingColors.TextPrimary, modifier = Modifier.size(18.dp))
+            }
+            IconButton(
+                onClick = { commitSingleFrame(PixelEditorOps.shift(currentFrame, 0, -1)) },
+                modifier = Modifier.size(32.dp),
+            ) {
+                Icon(Icons.Default.ArrowUpward, contentDescription = stringResource(R.string.cd_shift_up), tint = NothingColors.TextPrimary, modifier = Modifier.size(18.dp))
+            }
+            IconButton(
+                onClick = { commitSingleFrame(PixelEditorOps.shift(currentFrame, 0, 1)) },
+                modifier = Modifier.size(32.dp),
+            ) {
+                Icon(Icons.Default.ArrowDownward, contentDescription = stringResource(R.string.cd_shift_down), tint = NothingColors.TextPrimary, modifier = Modifier.size(18.dp))
+            }
+            IconButton(
+                onClick = { commitSingleFrame(PixelEditorOps.shift(currentFrame, 1, 0)) },
+                modifier = Modifier.size(32.dp),
+            ) {
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = stringResource(R.string.cd_shift_right), tint = NothingColors.TextPrimary, modifier = Modifier.size(18.dp))
             }
         }
 
@@ -1413,33 +1654,23 @@ private fun EditorScreen(
                 Spacer(Modifier.width(4.dp))
                 Text(stringResource(R.string.tool_mini_text), fontSize = 12.sp)
             }
-            OutlinedButton(onClick = { imagePicker.launch("image/*") }) {
+            OutlinedButton(onClick = { mediaPicker.launch("image/*") }) {
                 Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
                 Text(stringResource(R.string.tool_from_image), fontSize = 12.sp)
             }
-            OutlinedButton(onClick = {
-                val updated = frames.toMutableList()
-                updated[safeIdx] = currentFrame.mirroredHorizontal()
-                frames = updated
-            }) {
+            OutlinedButton(onClick = { commitSingleFrame(currentFrame.mirroredHorizontal()) }) {
                 Icon(Icons.Default.Flip, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
                 Text(stringResource(R.string.tool_mirror), fontSize = 12.sp)
             }
-            OutlinedButton(onClick = {
-                val updated = frames.toMutableList()
-                updated[safeIdx] = currentFrame.inverted()
-                frames = updated
-            }) {
+            OutlinedButton(onClick = { commitSingleFrame(currentFrame.inverted()) }) {
                 Icon(Icons.Default.InvertColors, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
                 Text(stringResource(R.string.tool_invert), fontSize = 12.sp)
             }
             OutlinedButton(onClick = {
-                val updated = frames.toMutableList()
-                updated[safeIdx] = GlyphFrame(MatrixGeometry.emptyPixels(), currentFrame.durationMs)
-                frames = updated
+                commitSingleFrame(GlyphFrame(MatrixGeometry.emptyPixels(), currentFrame.durationMs))
             }) {
                 Text(stringResource(R.string.tool_clear), fontSize = 12.sp)
             }
@@ -1466,8 +1697,7 @@ private fun EditorScreen(
                         IconButton(onClick = {
                             val updated = frames.toMutableList()
                             updated.add(safeIdx + 1, currentFrame.copy())
-                            frames = updated
-                            selectedFrameIdx = safeIdx + 1
+                            commitFrames(updated, safeIdx + 1)
                         }) {
                             Icon(
                                 Icons.Default.ContentCopy,
@@ -1478,8 +1708,7 @@ private fun EditorScreen(
                         IconButton(onClick = {
                             val updated = frames.toMutableList()
                             updated.add(safeIdx + 1, GlyphFrame(MatrixGeometry.emptyPixels(), currentFrame.durationMs))
-                            frames = updated
-                            selectedFrameIdx = safeIdx + 1
+                            commitFrames(updated, safeIdx + 1)
                         }) {
                             Icon(
                                 Icons.Default.Add,
@@ -1491,8 +1720,7 @@ private fun EditorScreen(
                             IconButton(onClick = {
                                 val updated = frames.toMutableList()
                                 updated.removeAt(safeIdx)
-                                frames = updated
-                                selectedFrameIdx = (safeIdx - 1).coerceAtLeast(0)
+                                commitFrames(updated, (safeIdx - 1).coerceAtLeast(0))
                             }) {
                                 Icon(
                                     Icons.Default.Delete,
@@ -1552,12 +1780,153 @@ private fun EditorScreen(
             onDismiss = { showTextDialog = false },
             onGenerated = { generated ->
                 name = generated.name
-                frames = generated.frames
-                selectedFrameIdx = 0
+                commitFrames(generated.frames, 0)
                 showTextDialog = false
             },
         )
     }
+
+    pendingMediaImport?.let { media ->
+        MediaImportPreviewDialog(
+            media = media,
+            onDismiss = { pendingMediaImport = null },
+            onImportFrames = { importedFrames, replaceAll ->
+                if (replaceAll || importedFrames.size > 1) {
+                    commitFrames(importedFrames, 0)
+                } else {
+                    commitSingleFrame(importedFrames.first().copy(durationMs = currentFrame.durationMs))
+                }
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.editor_gif_imported_toast, importedFrames.size),
+                    Toast.LENGTH_SHORT,
+                ).show()
+                pendingMediaImport = null
+            },
+        )
+    }
+}
+
+@Composable
+private fun MediaImportPreviewDialog(
+    media: DecodedMediaImport,
+    onDismiss: () -> Unit,
+    onImportFrames: (frames: List<GlyphFrame>, replaceAll: Boolean) -> Unit,
+) {
+    var threshold by remember { mutableIntStateOf(32) }
+    var contrast by remember { mutableFloatStateOf(1.2f) }
+    var speed by remember { mutableFloatStateOf(1.0f) }
+    var invert by remember { mutableStateOf(false) }
+
+    val renderedFrames = remember(media, threshold, contrast, speed, invert) {
+        media.renderFrames(
+            threshold = threshold,
+            contrast = contrast,
+            invert = invert,
+            speedMultiplier = speed,
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = NothingColors.Surface,
+        title = {
+            Text(
+                stringResource(R.string.import_media_title, renderedFrames.size),
+                color = NothingColors.TextPrimary,
+                fontSize = 16.sp,
+            )
+        },
+        text = {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                AnimatedGlyphPreview(
+                    animation = GlyphAnimation(
+                        id = "import_preview",
+                        name = "Preview",
+                        frames = renderedFrames,
+                    ),
+                    modifier = Modifier.size(144.dp),
+                    playing = true,
+                )
+
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        stringResource(R.string.import_threshold, threshold),
+                        color = NothingColors.TextPrimary,
+                        fontSize = 12.sp,
+                    )
+                    Slider(
+                        value = threshold.toFloat(),
+                        onValueChange = { threshold = it.toInt() },
+                        valueRange = 0f..180f,
+                        colors = SliderDefaults.colors(thumbColor = NothingColors.Red, activeTrackColor = NothingColors.Red),
+                    )
+                }
+
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        stringResource(R.string.import_contrast, contrast),
+                        color = NothingColors.TextPrimary,
+                        fontSize = 12.sp,
+                    )
+                    Slider(
+                        value = contrast,
+                        onValueChange = { contrast = it },
+                        valueRange = 0.5f..2.5f,
+                        colors = SliderDefaults.colors(thumbColor = NothingColors.Red, activeTrackColor = NothingColors.Red),
+                    )
+                }
+
+                if (media.isAnimated) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            stringResource(R.string.import_speed, speed),
+                            color = NothingColors.TextPrimary,
+                            fontSize = 12.sp,
+                        )
+                        Slider(
+                            value = speed,
+                            onValueChange = { speed = it },
+                            valueRange = 0.5f..2.0f,
+                            colors = SliderDefaults.colors(thumbColor = NothingColors.Red, activeTrackColor = NothingColors.Red),
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(stringResource(R.string.import_invert), color = NothingColors.TextPrimary, fontSize = 13.sp)
+                    Switch(
+                        checked = invert,
+                        onCheckedChange = { invert = it },
+                        colors = SwitchDefaults.colors(checkedTrackColor = NothingColors.Red),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onImportFrames(renderedFrames, media.isAnimated) },
+                colors = ButtonDefaults.buttonColors(containerColor = NothingColors.Red),
+            ) {
+                Text(
+                    if (media.isAnimated) stringResource(R.string.import_replace_anim)
+                    else stringResource(R.string.import_into_frame),
+                    color = Color.White,
+                    fontSize = 12.sp,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+        },
+    )
 }
 
 @Composable

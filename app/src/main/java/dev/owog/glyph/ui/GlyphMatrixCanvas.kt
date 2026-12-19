@@ -39,19 +39,29 @@ object NothingColors {
 }
 
 /**
- * Circular 25x25 Glyph Matrix preview & optional interactive touch-drag canvas.
- * Uses exact padding-matched coordinate mapping and [rememberUpdatedState] so continuous
- * finger-drag painting never resets mid-stroke.
+ * Circular 25x25 Glyph Matrix preview & interactive touch/drag canvas.
+ * Supports optional [onionSkinFrame] ghost overlay and stroke lifecycle callbacks
+ * ([onStrokeStart], [onStrokeMove], [onStrokeEnd]) for brush, fill, line, and circle tools.
  */
 @Composable
 fun GlyphMatrixCanvas(
     frame: GlyphFrame,
     modifier: Modifier = Modifier,
     interactive: Boolean = false,
+    onionSkinFrame: GlyphFrame? = null,
     onPaintPixel: ((x: Int, y: Int) -> Unit)? = null,
+    onStrokeStart: ((x: Int, y: Int) -> Unit)? = null,
+    onStrokeMove: ((x: Int, y: Int) -> Unit)? = null,
+    onStrokeEnd: (() -> Unit)? = null,
 ) {
     val pixels = remember(frame) { MatrixGeometry.normalizePixels(frame.pixels) }
+    val onionPixels = remember(onionSkinFrame) {
+        onionSkinFrame?.let { MatrixGeometry.normalizePixels(it.pixels) }
+    }
     val latestOnPaint by rememberUpdatedState(onPaintPixel)
+    val latestOnStart by rememberUpdatedState(onStrokeStart)
+    val latestOnMove by rememberUpdatedState(onStrokeMove)
+    val latestOnEnd by rememberUpdatedState(onStrokeEnd)
 
     Box(
         modifier = modifier
@@ -71,23 +81,43 @@ fun GlyphMatrixCanvas(
                             size.width.toFloat(),
                             size.height.toFloat(),
                         )
-                        if (cell != null) latestOnPaint?.invoke(cell.first, cell.second)
+                        if (cell != null) {
+                            if (latestOnStart != null) {
+                                latestOnStart?.invoke(cell.first, cell.second)
+                                latestOnEnd?.invoke()
+                            } else {
+                                latestOnPaint?.invoke(cell.first, cell.second)
+                            }
+                        }
                     }
                 }
                 .pointerInput(Unit) {
                     var lastCell: Pair<Int, Int>? = null
                     detectDragGestures(
                         onDragStart = { startOffset ->
-                            lastCell = MatrixGeometry.mapTouchToCell(
+                            val cell = MatrixGeometry.mapTouchToCell(
                                 startOffset.x,
                                 startOffset.y,
                                 size.width.toFloat(),
                                 size.height.toFloat(),
                             )
-                            lastCell?.let { latestOnPaint?.invoke(it.first, it.second) }
+                            lastCell = cell
+                            if (cell != null) {
+                                if (latestOnStart != null) {
+                                    latestOnStart?.invoke(cell.first, cell.second)
+                                } else {
+                                    latestOnPaint?.invoke(cell.first, cell.second)
+                                }
+                            }
                         },
-                        onDragEnd = { lastCell = null },
-                        onDragCancel = { lastCell = null },
+                        onDragEnd = {
+                            lastCell = null
+                            latestOnEnd?.invoke()
+                        },
+                        onDragCancel = {
+                            lastCell = null
+                            latestOnEnd?.invoke()
+                        },
                     ) { change, _ ->
                         change.consume()
                         val cell = MatrixGeometry.mapTouchToCell(
@@ -98,7 +128,11 @@ fun GlyphMatrixCanvas(
                         )
                         if (cell != null && cell != lastCell) {
                             lastCell = cell
-                            latestOnPaint?.invoke(cell.first, cell.second)
+                            if (latestOnMove != null) {
+                                latestOnMove?.invoke(cell.first, cell.second)
+                            } else {
+                                latestOnPaint?.invoke(cell.first, cell.second)
+                            }
                         }
                     }
                 }
@@ -119,13 +153,20 @@ fun GlyphMatrixCanvas(
                     val idx = MatrixGeometry.indexOf(x, y)
                     if (!MatrixGeometry.circularMask[idx]) continue
                     val v = pixels[idx]
+                    val ov = onionPixels?.get(idx) ?: 0
                     val cx = offsetX + (x + 0.5f) * cell
                     val cy = offsetY + (y + 0.5f) * cell
-                    val color = if (v <= 0) {
-                        NothingColors.LedOff
-                    } else {
-                        val alpha = (0.22f + 0.78f * (v / 255f)).coerceIn(0f, 1f)
-                        Color.White.copy(alpha = alpha)
+
+                    val color = when {
+                        v > 0 -> {
+                            val alpha = (0.22f + 0.78f * (v / 255f)).coerceIn(0f, 1f)
+                            Color.White.copy(alpha = alpha)
+                        }
+                        ov > 0 -> {
+                            val ghostAlpha = (0.16f + 0.30f * (ov / 255f)).coerceIn(0.12f, 0.46f)
+                            NothingColors.Red.copy(alpha = ghostAlpha)
+                        }
+                        else -> NothingColors.LedOff
                     }
                     if (v > 140) {
                         drawCircle(
