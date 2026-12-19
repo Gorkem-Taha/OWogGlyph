@@ -252,9 +252,9 @@ class OWogGlyphCoreTest {
     }
 
     @Test
-    fun all23BuiltInPresetsAreValidAndNonEmpty() {
+    fun all26BuiltInPresetsAreValidAndNonEmpty() {
         val presets = PresetAnimations.all()
-        assertEquals(23, presets.size)
+        assertEquals(26, presets.size)
         for (anim in presets) {
             assertTrue("Preset ${anim.id} has frames", anim.frames.isNotEmpty())
             for (frame in anim.frames) {
@@ -267,6 +267,9 @@ class OWogGlyphCoreTest {
         assertNotNull(presets.find { it.id == PresetAnimations.ID_PHONE_CALL })
         assertNotNull(presets.find { it.id == PresetAnimations.ID_MONEY })
         assertNotNull(presets.find { it.id == PresetAnimations.ID_MAIL })
+        assertNotNull(presets.find { it.id == PresetAnimations.ID_LIVE_CLOCK })
+        assertNotNull(presets.find { it.id == PresetAnimations.ID_POMODORO })
+        assertNotNull(presets.find { it.id == PresetAnimations.ID_NAVIGATION })
     }
 
     @Test
@@ -710,5 +713,90 @@ class OWogGlyphCoreTest {
         assertEquals("s2", h.undo())
         assertEquals("s1", h.undo())
         assertNull(h.undo()) // s0 was capped out
+    }
+
+    @Test
+    fun dynamicClockPomodoroAndNavigationRenderersAndParser() {
+        // Clock renders top hour & bottom minute digits plus outer seconds arc
+        val clock = DynamicModesRenderer.renderLiveClockFrame(16, 45, 30)
+        assertEquals(MatrixGeometry.PIXEL_COUNT, clock.pixels.size)
+        val topDigits = (8..16).sumOf { x -> (5..9).count { y -> clock.pixels[MatrixGeometry.indexOf(x, y)] > 200 } }
+        val botDigits = (8..16).sumOf { x -> (14..18).count { y -> clock.pixels[MatrixGeometry.indexOf(x, y)] > 200 } }
+        assertTrue(topDigits >= 10)
+        assertTrue(botDigits >= 10)
+
+        // Pomodoro renders countdown and completion checkmark
+        val timerMid = DynamicModesRenderer.renderLiveTimerFrame(900, 1500, 1)
+        val timerDone = DynamicModesRenderer.renderLiveTimerFrame(0, 1500, 0)
+        assertTrue(timerMid.pixels.any { it == 255 })
+        assertTrue(timerDone.pixels[MatrixGeometry.indexOf(11, 16)] == 255)
+
+        // Navigation parser handles EN & TR across Maps/Waze/Yandex and ignores non-nav apps
+        assertEquals(
+            NavigationDirection.LEFT,
+            NavigationParser.parseFromNotification("com.google.android.apps.maps", "200 m", "Turn left onto Istiklal"),
+        )
+        assertEquals(
+            NavigationDirection.RIGHT,
+            NavigationParser.parseFromNotification("com.google.android.apps.maps", "150 m sonra", "sağa dönün"),
+        )
+        assertEquals(
+            NavigationDirection.UTURN,
+            NavigationParser.parseFromNotification("com.waze", "Make a U-turn", "in 50m"),
+        )
+        assertEquals(
+            NavigationDirection.ARRIVED,
+            NavigationParser.parseFromNotification("ru.yandex.yandexnavi", "Hedefe vardınız", ""),
+        )
+        assertNull(NavigationParser.parseFromNotification("com.whatsapp", "Turn left", "see you soon"))
+
+        // All navigation directions render distinct valid frames
+        val leftFrame = DynamicModesRenderer.renderNavigationFrame(NavigationDirection.LEFT, 1)
+        val rightFrame = DynamicModesRenderer.renderNavigationFrame(NavigationDirection.RIGHT, 1)
+        assertFalse(leftFrame.pixels == rightFrame.pixels)
+    }
+
+    @Test
+    fun fullBackupRoundTripAndV5MigrationWorkCleanly() {
+        val customAnim = GlyphAnimation(
+            id = "custom_test_1",
+            name = "My Wave",
+            frames = listOf(GlyphFrame(MatrixGeometry.emptyPixels(), 180).withPixel(12, 12, 255)),
+            builtIn = false,
+        )
+        val backup = GlyphFullBackup(
+            exportedAtEpochMs = 999_999L,
+            masterBrightnessPercent = 65,
+            pocketModeEnabled = false,
+            flipToGlyphOnly = true,
+            nightSchedule = NightScheduleConfig(mode = NightScheduleMode.DIM, startHour = 22, endHour = 6),
+            notificationDurationSec = 9,
+            audioWaveMode = AudioWaveMode.SYNTHETIC,
+            customAnimations = listOf(customAnim),
+            rules = PresetAnimations.defaultRules(),
+        )
+        val encoded = GlyphCodec.encodeFullBackup(backup)
+        val decoded = GlyphCodec.decodeFullBackup(encoded).getOrThrow()
+        assertEquals(65, decoded.masterBrightnessPercent)
+        assertFalse(decoded.pocketModeEnabled)
+        assertTrue(decoded.flipToGlyphOnly)
+        assertEquals(NightScheduleMode.DIM, decoded.nightSchedule.mode)
+        assertEquals(9, decoded.notificationDurationSec)
+        assertEquals(AudioWaveMode.SYNTHETIC, decoded.audioWaveMode)
+        assertEquals(1, decoded.customAnimations.size)
+        assertEquals("My Wave", decoded.customAnimations.first().name)
+
+        // Regular animation bundle is rejected as a full backup
+        val animBundle = GlyphCodec.encodeAnimation(customAnim)
+        assertTrue(GlyphCodec.decodeFullBackup(animBundle).isFailure)
+
+        // Store migration v4 -> v5 adds TIMER_ACTIVE and NAVIGATION rules
+        val v4Rules = PresetAnimations.defaultRules().filterNot {
+            it.trigger == GlyphTrigger.TIMER_ACTIVE || it.trigger == GlyphTrigger.NAVIGATION
+        }
+        val migrated = GlyphRepository.migrateStoreIfNeeded(GlyphStoreData(schemaVersion = 4, rules = v4Rules))
+        assertEquals(GlyphStoreData.CURRENT_STORE_SCHEMA, migrated.schemaVersion)
+        assertNotNull(migrated.rules.firstOrNull { it.trigger == GlyphTrigger.TIMER_ACTIVE })
+        assertNotNull(migrated.rules.firstOrNull { it.trigger == GlyphTrigger.NAVIGATION })
     }
 }

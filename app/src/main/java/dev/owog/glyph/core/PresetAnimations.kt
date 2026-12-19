@@ -22,6 +22,9 @@ object PresetAnimations {
     const val ID_EQUALIZER = "preset_equalizer"
     const val ID_STARFIELD = "preset_starfield"
     const val ID_OWOG_PULSE = "preset_owog_pulse"
+    const val ID_LIVE_CLOCK = "preset_live_clock"
+    const val ID_POMODORO = "preset_pomodoro"
+    const val ID_NAVIGATION = "preset_navigation"
 
     // Dedicated app themes
     const val ID_INSTAGRAM = "preset_instagram"
@@ -56,6 +59,9 @@ object PresetAnimations {
         mailNotificationAnim(),
         plasmaBattery(),
         equalizerWave(),
+        liveClockPreview(),
+        pomodoroPreview(),
+        navigationPreview(),
         starfieldNight(),
         owogPulse(),
         heartBeat(),
@@ -70,7 +76,9 @@ object PresetAnimations {
     fun defaultRules(): List<GlyphRule> = listOf(
         // System state rules
         GlyphRule("rule_state_in_call", GlyphTrigger.IN_CALL, animationId = ID_PHONE_CALL),
+        GlyphRule("rule_state_timer", GlyphTrigger.TIMER_ACTIVE, animationId = ID_POMODORO),
         GlyphRule("rule_state_any_notification", GlyphTrigger.ANY_NOTIFICATION, animationId = ID_HEARTBEAT, enabled = false),
+        GlyphRule("rule_state_navigation", GlyphTrigger.NAVIGATION, animationId = ID_NAVIGATION),
         GlyphRule("rule_state_downloading", GlyphTrigger.DOWNLOADING, animationId = ID_DOWNLOADING),
         GlyphRule("rule_state_typing", GlyphTrigger.TYPING, animationId = ID_TYPING),
         GlyphRule("rule_state_charging", GlyphTrigger.CHARGING, animationId = ID_PLASMA_BATTERY),
@@ -648,6 +656,54 @@ object PresetAnimations {
             name = "Canlı Ses Dalgası",
             description = "Ortada aktif uygulama logosu, kenarlarda ses şiddetine göre dalga",
             category = "Müzik",
+            frames = frames,
+            builtIn = true,
+        )
+    }
+
+    private fun liveClockPreview(): GlyphAnimation {
+        val frames = listOf(0, 15, 30, 45).map { sec ->
+            DynamicModesRenderer.renderLiveClockFrame(12, 30, sec)
+        }
+        return GlyphAnimation(
+            id = ID_LIVE_CLOCK,
+            name = "Canlı Dijital Saat",
+            description = "Gerçek saat, dakika ve dış çember saniye yayı",
+            category = "Ekran Açık",
+            frames = frames,
+            builtIn = true,
+        )
+    }
+
+    private fun pomodoroPreview(): GlyphAnimation {
+        val frames = listOf(1500, 1100, 600, 45, 0).mapIndexed { idx, rem ->
+            DynamicModesRenderer.renderLiveTimerFrame(rem, 1500, idx)
+        }
+        return GlyphAnimation(
+            id = ID_POMODORO,
+            name = "Pomodoro / Sayaç",
+            description = "Geri sayım dakikası ve azalan dış çember yayı",
+            category = "Zamanlayıcı",
+            frames = frames,
+            builtIn = true,
+        )
+    }
+
+    private fun navigationPreview(): GlyphAnimation {
+        val dirs = listOf(
+            NavigationDirection.STRAIGHT,
+            NavigationDirection.RIGHT,
+            NavigationDirection.LEFT,
+            NavigationDirection.ARRIVED,
+        )
+        val frames = dirs.mapIndexed { idx, dir ->
+            DynamicModesRenderer.renderNavigationFrame(dir, idx)
+        }
+        return GlyphAnimation(
+            id = ID_NAVIGATION,
+            name = "Navigasyon Okları",
+            description = "Google Maps / Waze dönüş yönlerini canlı piksel okla gösterir",
+            category = "Navigasyon",
             frames = frames,
             builtIn = true,
         )

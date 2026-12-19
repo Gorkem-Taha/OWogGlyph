@@ -7,6 +7,7 @@ import dev.owog.glyph.core.AudioWaveMode
 import dev.owog.glyph.core.GlyphAnimation
 import dev.owog.glyph.core.GlyphCodec
 import dev.owog.glyph.core.GlyphFrame
+import dev.owog.glyph.core.GlyphFullBackup
 import dev.owog.glyph.core.GlyphRule
 import dev.owog.glyph.core.GlyphTrigger
 import dev.owog.glyph.core.MatrixGeometry
@@ -39,7 +40,7 @@ data class GlyphStoreData(
     val rules: List<GlyphRule> = PresetAnimations.defaultRules(),
 ) {
     companion object {
-        const val CURRENT_STORE_SCHEMA = 4
+        const val CURRENT_STORE_SCHEMA = 5
     }
 }
 
@@ -137,8 +138,29 @@ object GlyphRepository {
                 )
             }
             current = current.copy(
-                schemaVersion = GlyphStoreData.CURRENT_STORE_SCHEMA,
+                schemaVersion = 4,
                 rules = nextRules,
+            )
+        }
+        if (current.schemaVersion < 5) {
+            val missingV5 = mutableListOf<GlyphRule>()
+            if (current.rules.none { it.trigger == GlyphTrigger.TIMER_ACTIVE && it.targetPackage == null }) {
+                missingV5 += GlyphRule(
+                    id = "rule_state_timer",
+                    trigger = GlyphTrigger.TIMER_ACTIVE,
+                    animationId = PresetAnimations.ID_POMODORO,
+                )
+            }
+            if (current.rules.none { it.trigger == GlyphTrigger.NAVIGATION && it.targetPackage == null }) {
+                missingV5 += GlyphRule(
+                    id = "rule_state_navigation",
+                    trigger = GlyphTrigger.NAVIGATION,
+                    animationId = PresetAnimations.ID_NAVIGATION,
+                )
+            }
+            current = current.copy(
+                schemaVersion = GlyphStoreData.CURRENT_STORE_SCHEMA,
+                rules = current.rules + missingV5,
             )
         }
         return current
@@ -280,6 +302,65 @@ object GlyphRepository {
         current.copy(
             rules = current.rules.map { if (it.id == ruleId) it.copy(enabled = enabled) else it },
         )
+    }
+
+    fun adjustRulePriority(ruleId: String, delta: Int) = update { current ->
+        current.copy(
+            rules = current.rules.map { rule ->
+                if (rule.id == ruleId) {
+                    rule.copy(priority = (rule.priority + delta).coerceIn(1, 200))
+                } else {
+                    rule
+                }
+            },
+        )
+    }
+
+    fun resetRulePriorities() = update { current ->
+        current.copy(
+            rules = current.rules.map { it.copy(priority = it.trigger.defaultPriority) },
+        )
+    }
+
+    fun exportFullBackupJson(): String {
+        val d = _state.value.data
+        return GlyphCodec.encodeFullBackup(
+            GlyphFullBackup(
+                exportedAtEpochMs = System.currentTimeMillis(),
+                masterBrightnessPercent = d.masterBrightnessPercent,
+                autoStartOnBoot = d.autoStartOnBoot,
+                pocketModeEnabled = d.pocketModeEnabled,
+                flipToGlyphOnly = d.flipToGlyphOnly,
+                nightSchedule = d.nightSchedule,
+                notificationDurationSec = d.notificationDurationSec,
+                audioWaveMode = d.audioWaveMode,
+                audioWaveOnScreenOff = d.audioWaveOnScreenOff,
+                customAnimations = d.customAnimations,
+                rules = d.rules,
+            ),
+        )
+    }
+
+    /** Restores a full OWogGlyph backup JSON; returns Pair(customAnimationsCount, rulesCount). */
+    fun importFullBackupJson(rawJson: String): Result<Pair<Int, Int>> {
+        return GlyphCodec.decodeFullBackup(rawJson).map { backup ->
+            update { current ->
+                current.copy(
+                    schemaVersion = GlyphStoreData.CURRENT_STORE_SCHEMA,
+                    masterBrightnessPercent = backup.masterBrightnessPercent,
+                    autoStartOnBoot = backup.autoStartOnBoot,
+                    pocketModeEnabled = backup.pocketModeEnabled,
+                    flipToGlyphOnly = backup.flipToGlyphOnly,
+                    nightSchedule = backup.nightSchedule,
+                    notificationDurationSec = backup.notificationDurationSec,
+                    audioWaveMode = backup.audioWaveMode,
+                    audioWaveOnScreenOff = backup.audioWaveOnScreenOff,
+                    customAnimations = backup.customAnimations,
+                    rules = backup.rules.ifEmpty { PresetAnimations.defaultRules() },
+                )
+            }
+            Pair(backup.customAnimations.size, backup.rules.size)
+        }
     }
 
     /** Converts any Android [Bitmap] into a 25x25 monochrome circular [GlyphFrame]. */

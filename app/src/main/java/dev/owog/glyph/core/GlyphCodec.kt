@@ -20,6 +20,31 @@ data class GlyphShareBundle(
     }
 }
 
+/**
+ * Full configuration backup bundle exporting all custom animations, state/app rules
+ * (with custom priorities), and user power/audio preferences in one JSON file.
+ */
+@Serializable
+data class GlyphFullBackup(
+    val backupVersion: Int = CURRENT_BACKUP_VERSION,
+    val app: String = "OWogGlyphBackup",
+    val exportedAtEpochMs: Long = 0L,
+    val masterBrightnessPercent: Int = 80,
+    val autoStartOnBoot: Boolean = true,
+    val pocketModeEnabled: Boolean = true,
+    val flipToGlyphOnly: Boolean = false,
+    val nightSchedule: NightScheduleConfig = NightScheduleConfig(),
+    val notificationDurationSec: Int = 5,
+    val audioWaveMode: AudioWaveMode = AudioWaveMode.AUTO_SYNC,
+    val audioWaveOnScreenOff: Boolean = true,
+    val customAnimations: List<GlyphAnimation> = emptyList(),
+    val rules: List<GlyphRule> = emptyList(),
+) {
+    companion object {
+        const val CURRENT_BACKUP_VERSION = 1
+    }
+}
+
 object GlyphCodec {
     val json = Json {
         prettyPrint = true
@@ -70,5 +95,36 @@ object GlyphCodec {
                 builtIn = false,
             ).normalized()
         }
+    }
+
+    fun encodeFullBackup(backup: GlyphFullBackup): String {
+        val sanitized = backup.copy(
+            backupVersion = GlyphFullBackup.CURRENT_BACKUP_VERSION,
+            app = "OWogGlyphBackup",
+            masterBrightnessPercent = backup.masterBrightnessPercent.coerceIn(10, 100),
+            notificationDurationSec = backup.notificationDurationSec.coerceIn(3, 15),
+            customAnimations = backup.customAnimations.map { it.copy(builtIn = false).normalized() },
+        )
+        return json.encodeToString(sanitized)
+    }
+
+    fun decodeFullBackup(rawJson: String): Result<GlyphFullBackup> = runCatching {
+        val trimmed = rawJson.trim()
+        require(trimmed.isNotEmpty()) { "Empty backup JSON" }
+        val backup = json.decodeFromString<GlyphFullBackup>(trimmed)
+        require(backup.app == "OWogGlyphBackup") { "Not an OWogGlyph full backup file" }
+        require(backup.backupVersion in 1..GlyphFullBackup.CURRENT_BACKUP_VERSION) {
+            "Unsupported backupVersion: ${backup.backupVersion}"
+        }
+        backup.copy(
+            masterBrightnessPercent = backup.masterBrightnessPercent.coerceIn(10, 100),
+            notificationDurationSec = backup.notificationDurationSec.coerceIn(3, 15),
+            customAnimations = backup.customAnimations.map { anim ->
+                anim.copy(
+                    id = anim.id.trim().ifEmpty { "restored_${System.nanoTime()}" },
+                    builtIn = false,
+                ).normalized()
+            },
+        )
     }
 }

@@ -22,7 +22,9 @@ enum class AudioWaveMode(val displayTitleTr: String, val subtitleTr: String) {
 enum class GlyphTrigger(val displayTitleTr: String, val subtitleTr: String, val defaultPriority: Int) {
     IN_CALL("Aramada / Konuşuyor", "Telefon veya WhatsApp/Discord sesli görüşmesindeyken", 120),
     APP_NOTIFICATION("Uygulama Bildirimi (5 sn)", "Seçili uygulamadan bildirim geldiğinde 5 sn yanar", 110),
+    TIMER_ACTIVE("Pomodoro / Sayaç", "Uygulama içi geri sayım sayacı çalışırken", 108),
     ANY_NOTIFICATION("Genel Bildirim (Tüm Uygulamalar)", "Özel kuralı olmayan herhangi bir uygulamadan bildirim gelince", 105),
+    NAVIGATION("Navigasyon Okları (Beta)", "Google Maps / Waze / Yandex yön bildiriminde dönüş okları", 100),
     DOWNLOADING("İndirme Yapılıyor (% Bar)", "Dosya/uygulama indirirken canlı yüzde ve dolum barı", 95),
     TYPING("Yazı Yazıyor", "Klavyede yazı yazarken (isteğe bağlı erişilebilirlik)", 90),
     MUSIC_PLAYING("Müzik / Ses Çalıyor", "Ortada ses gelen uygulamanın logosu, kenarlarda canlı dalga", 85),
@@ -47,6 +49,10 @@ data class GlyphRule(
 data class DeviceState(
     val screenOn: Boolean = true,
     val inCall: Boolean = false,
+    val timerActive: Boolean = false,
+    val timerRemainingSeconds: Int = 0,
+    val timerTotalSeconds: Int = 0,
+    val navigationDirection: NavigationDirection? = null,
     val typingActive: Boolean = false,
     val downloading: Boolean = false,
     /** 0..100 for determinate progress, -1 for indeterminate, null if not downloading. */
@@ -104,9 +110,13 @@ object RuleEngine {
                 state.lastNotificationPackage == rule.targetPackage &&
                 state.lastNotificationAgeMs in 0..notificationWindowMs
 
+        GlyphTrigger.TIMER_ACTIVE -> state.timerActive
+
         GlyphTrigger.ANY_NOTIFICATION ->
             !state.lastNotificationPackage.isNullOrBlank() &&
                 state.lastNotificationAgeMs in 0..notificationWindowMs
+
+        GlyphTrigger.NAVIGATION -> state.navigationDirection != null
 
         GlyphTrigger.DOWNLOADING -> state.downloading
 

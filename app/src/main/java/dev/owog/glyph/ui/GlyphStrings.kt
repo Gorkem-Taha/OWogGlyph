@@ -23,7 +23,9 @@ import dev.owog.glyph.core.PresetAnimations
 fun GlyphTrigger.titleRes(): Int = when (this) {
     GlyphTrigger.IN_CALL -> R.string.trigger_in_call_title
     GlyphTrigger.APP_NOTIFICATION -> R.string.trigger_app_notif_title
+    GlyphTrigger.TIMER_ACTIVE -> R.string.trigger_timer_title
     GlyphTrigger.ANY_NOTIFICATION -> R.string.trigger_any_notif_title
+    GlyphTrigger.NAVIGATION -> R.string.trigger_nav_title
     GlyphTrigger.DOWNLOADING -> R.string.trigger_downloading_title
     GlyphTrigger.TYPING -> R.string.trigger_typing_title
     GlyphTrigger.MUSIC_PLAYING -> R.string.trigger_music_title
@@ -38,7 +40,9 @@ fun GlyphTrigger.titleRes(): Int = when (this) {
 fun GlyphTrigger.subtitleRes(): Int = when (this) {
     GlyphTrigger.IN_CALL -> R.string.trigger_in_call_sub
     GlyphTrigger.APP_NOTIFICATION -> R.string.trigger_app_notif_sub
+    GlyphTrigger.TIMER_ACTIVE -> R.string.trigger_timer_sub
     GlyphTrigger.ANY_NOTIFICATION -> R.string.trigger_any_notif_sub
+    GlyphTrigger.NAVIGATION -> R.string.trigger_nav_sub
     GlyphTrigger.DOWNLOADING -> R.string.trigger_downloading_sub
     GlyphTrigger.TYPING -> R.string.trigger_typing_sub
     GlyphTrigger.MUSIC_PLAYING -> R.string.trigger_music_sub
@@ -81,6 +85,9 @@ fun GlyphAnimation.localizedName(): String {
         PresetAnimations.ID_MAIL -> R.string.preset_mail_name
         PresetAnimations.ID_PLASMA_BATTERY -> R.string.preset_plasma_battery_name
         PresetAnimations.ID_EQUALIZER -> R.string.preset_equalizer_name
+        PresetAnimations.ID_LIVE_CLOCK -> R.string.preset_live_clock_name
+        PresetAnimations.ID_POMODORO -> R.string.preset_pomodoro_name
+        PresetAnimations.ID_NAVIGATION -> R.string.preset_navigation_name
         PresetAnimations.ID_STARFIELD -> R.string.preset_starfield_name
         PresetAnimations.ID_OWOG_PULSE -> R.string.preset_owog_pulse_name
         PresetAnimations.ID_HEARTBEAT -> R.string.preset_heartbeat_name
@@ -113,6 +120,9 @@ fun GlyphAnimation.localizedDescription(): String {
         PresetAnimations.ID_MAIL -> R.string.preset_mail_desc
         PresetAnimations.ID_PLASMA_BATTERY -> R.string.preset_plasma_battery_desc
         PresetAnimations.ID_EQUALIZER -> R.string.preset_equalizer_desc
+        PresetAnimations.ID_LIVE_CLOCK -> R.string.preset_live_clock_desc
+        PresetAnimations.ID_POMODORO -> R.string.preset_pomodoro_desc
+        PresetAnimations.ID_NAVIGATION -> R.string.preset_navigation_desc
         PresetAnimations.ID_STARFIELD -> R.string.preset_starfield_desc
         PresetAnimations.ID_OWOG_PULSE -> R.string.preset_owog_pulse_desc
         PresetAnimations.ID_HEARTBEAT -> R.string.preset_heartbeat_desc
@@ -131,8 +141,10 @@ fun GlyphAnimation.localizedDescription(): String {
 fun GlyphAnimation.localizedCategory(): String {
     if (!builtIn) return stringResource(R.string.cat_custom)
     val res = when (id) {
-        PresetAnimations.ID_AWAKE_EYES, PresetAnimations.ID_OWOG_PULSE -> R.string.cat_screen_on
+        PresetAnimations.ID_AWAKE_EYES, PresetAnimations.ID_OWOG_PULSE, PresetAnimations.ID_LIVE_CLOCK -> R.string.cat_screen_on
         PresetAnimations.ID_SLEEPING_EYES -> R.string.cat_screen_off
+        PresetAnimations.ID_POMODORO -> R.string.cat_timer
+        PresetAnimations.ID_NAVIGATION -> R.string.cat_nav
         PresetAnimations.ID_PHONE_CALL -> R.string.cat_call
         PresetAnimations.ID_TYPING -> R.string.cat_typing
         PresetAnimations.ID_DOWNLOADING -> R.string.cat_download

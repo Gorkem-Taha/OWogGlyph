@@ -189,8 +189,28 @@
     <string name="trigger_in_call_sub">During phone, WhatsApp, or Discord voice calls</string>
     <string name="trigger_app_notif_title">App Notification</string>
     <string name="trigger_app_notif_sub">Lights up when a chosen app sends a notification</string>
+    <string name="trigger_timer_title">Pomodoro / Timer</string>
+    <string name="trigger_timer_sub">Live countdown ring while an in-app timer is running</string>
     <string name="trigger_any_notif_title">All Notifications (Fallback)</string>
     <string name="trigger_any_notif_sub">Default animation for any app without a dedicated rule</string>
+    <string name="trigger_nav_title">Navigation Arrows (Beta)</string>
+    <string name="trigger_nav_sub">Live turn arrows from Google Maps, Waze, or Yandex notifications</string>
+
+    <!-- Pomodoro quick card, priority & full backup -->
+    <string name="pomodoro_card_title">Quick Pomodoro / Timer</string>
+    <string name="pomodoro_card_desc">Starts a live countdown ring directly on the back Glyph Matrix</string>
+    <string name="pomodoro_running_status">Running • %1$s left</string>
+    <string name="pomodoro_finished_status">Completed!</string>
+    <string name="pomodoro_btn_min">%1$d min</string>
+    <string name="pomodoro_btn_stop">Stop</string>
+    <string name="priority_reset_btn">Reset Order</string>
+    <string name="priority_badge">P%1$d</string>
+    <string name="cd_priority_up">Increase priority</string>
+    <string name="cd_priority_down">Decrease priority</string>
+    <string name="backup_export_btn">Full Backup</string>
+    <string name="backup_restore_btn">Restore Backup</string>
+    <string name="backup_restored_toast">Backup restored (%1$d custom, %2$d rules)!</string>
+    <string name="backup_invalid_toast">Invalid backup: %1$s</string>
 
     <!-- Live hero card & Smart Power controls -->
     <string name="hero_live_label">LIVE ON LED</string>
@@ -250,6 +270,8 @@
     <string name="cat_game">Game</string>
     <string name="cat_camera">Camera</string>
     <string name="cat_text">Text</string>
+    <string name="cat_timer">Timer</string>
+    <string name="cat_nav">Navigation</string>
     <string name="cat_custom">Custom</string>
 
     <!-- Built-in preset names & descriptions -->
@@ -281,6 +303,12 @@
     <string name="preset_plasma_battery_desc">Real battery percentage and synced filling battery bar while charging</string>
     <string name="preset_equalizer_name">Live Audio Equalizer</string>
     <string name="preset_equalizer_desc">Active app logo in center with vertical rising/falling equalizer bars</string>
+    <string name="preset_live_clock_name">Live Digital Clock</string>
+    <string name="preset_live_clock_desc">Real-time hours/minutes with a clockwise 60-second outer ring</string>
+    <string name="preset_pomodoro_name">Pomodoro / Timer</string>
+    <string name="preset_pomodoro_desc">Live countdown minutes/seconds and depleting outer ring</string>
+    <string name="preset_navigation_name">Navigation Arrows</string>
+    <string name="preset_navigation_desc">Turn-by-turn directional arrows from active navigation notifications</string>
     <string name="preset_starfield_name">Night Stars</string>
     <string name="preset_starfield_desc">Crescent moon and twinkling stars for Night &amp; DND mode</string>
     <string name="preset_owog_pulse_name">OWog Pulse</string>

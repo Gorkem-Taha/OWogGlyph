@@ -26,6 +26,7 @@ import dev.owog.glyph.core.AudioGlyphRenderer
 import dev.owog.glyph.core.AudioWaveMode
 import dev.owog.glyph.core.DeviceState
 import dev.owog.glyph.core.DynamicGlyphRenderer
+import dev.owog.glyph.core.DynamicModesRenderer
 import dev.owog.glyph.core.GlyphAnimation
 import dev.owog.glyph.core.PresetAnimations
 import dev.owog.glyph.core.RuleEngine
@@ -251,6 +252,8 @@ class OwogGlyphToyService : Service() {
             var lastAnimId: String? = null
             var downloadTick = 0
             var chargeTick = 0
+            var timerTick = 0
+            var navTick = 0
             var audioTick = 0
             var lastCheckMs = 0L
             var ledClearedForSuppression = false
@@ -288,7 +291,14 @@ class OwogGlyphToyService : Service() {
                         val notif = OwogNotificationListener.lastNotification.value
                         val dl = OwogNotificationListener.activeDownload.value
                         val dlActive = dl != null && (now - dl.updatedAtMs) in 0L..15_000L
+                        val nav = OwogNotificationListener.activeNavigation.value
+                        val navDir = nav?.takeIf { (now - it.updatedAtMs) in 0L..45_000L }?.direction
+                        val timerSnap = GlyphRuntimeCoordinator.readTimerSnapshot(now)
                         cachedState = cachedState.copy(
+                            timerActive = timerSnap != null,
+                            timerRemainingSeconds = timerSnap?.first ?: 0,
+                            timerTotalSeconds = timerSnap?.second ?: 0,
+                            navigationDirection = navDir,
                             typingActive = cachedState.screenOn && OwogTypingAccessibilityService.isTypingNow(now),
                             downloading = dlActive,
                             downloadProgressPercent = if (dlActive) dl?.progressPercent else null,
@@ -361,6 +371,45 @@ class OwogGlyphToyService : Service() {
                         continue
                     }
                     val brightness = powerDecision.effectiveBrightness
+
+                    if (anim.id == PresetAnimations.ID_LIVE_CLOCK) {
+                        lastAnimId = anim.id
+                        audioMonitor?.stop()
+                        val clockCal = Calendar.getInstance()
+                        val clockFrame = DynamicModesRenderer.renderLiveClockFrame(
+                            hour = clockCal.get(Calendar.HOUR_OF_DAY),
+                            minute = clockCal.get(Calendar.MINUTE),
+                            second = clockCal.get(Calendar.SECOND),
+                        )
+                        bridge?.renderFrame(clockFrame, brightness)
+                        waitOrWake(if (cachedState.screenOn) 500L else 1_000L)
+                        continue
+                    }
+
+                    if (anim.id == PresetAnimations.ID_POMODORO && cachedState.timerActive) {
+                        lastAnimId = anim.id
+                        audioMonitor?.stop()
+                        val timerFrame = DynamicModesRenderer.renderLiveTimerFrame(
+                            remainingSeconds = cachedState.timerRemainingSeconds,
+                            totalSeconds = cachedState.timerTotalSeconds,
+                            tick = timerTick++,
+                        )
+                        bridge?.renderFrame(timerFrame, brightness)
+                        waitOrWake(if (cachedState.screenOn) timerFrame.durationMs.toLong() else 600L)
+                        continue
+                    }
+
+                    if (anim.id == PresetAnimations.ID_NAVIGATION && cachedState.navigationDirection != null) {
+                        lastAnimId = anim.id
+                        audioMonitor?.stop()
+                        val navFrame = DynamicModesRenderer.renderNavigationFrame(
+                            direction = cachedState.navigationDirection!!,
+                            tick = navTick++,
+                        )
+                        bridge?.renderFrame(navFrame, brightness)
+                        waitOrWake(if (cachedState.screenOn) navFrame.durationMs.toLong() else 350L)
+                        continue
+                    }
 
                     if (anim.id == PresetAnimations.ID_DOWNLOADING && cachedState.downloading) {
                         lastAnimId = anim.id
@@ -472,6 +521,29 @@ class OwogGlyphToyService : Service() {
             notificationWindowMs = appData.notificationDurationSec * 1_000L,
         ) ?: appState.allAnimations.firstOrNull() ?: return
         val aodBrightness = powerDecision.effectiveBrightness
+        if (anim.id == PresetAnimations.ID_LIVE_CLOCK) {
+            val frame = DynamicModesRenderer.renderLiveClockFrame(
+                hour = cal.get(Calendar.HOUR_OF_DAY),
+                minute = cal.get(Calendar.MINUTE),
+                second = cal.get(Calendar.SECOND),
+            )
+            bridge?.renderFrame(frame, aodBrightness)
+            return
+        }
+        if (anim.id == PresetAnimations.ID_POMODORO && deviceState.timerActive) {
+            val frame = DynamicModesRenderer.renderLiveTimerFrame(
+                deviceState.timerRemainingSeconds,
+                deviceState.timerTotalSeconds,
+                0,
+            )
+            bridge?.renderFrame(frame, aodBrightness)
+            return
+        }
+        if (anim.id == PresetAnimations.ID_NAVIGATION && deviceState.navigationDirection != null) {
+            val frame = DynamicModesRenderer.renderNavigationFrame(deviceState.navigationDirection!!, 0)
+            bridge?.renderFrame(frame, aodBrightness)
+            return
+        }
         if (anim.id == PresetAnimations.ID_DOWNLOADING && deviceState.downloading) {
             val frame = DynamicGlyphRenderer.renderLiveDownloadFrame(deviceState.downloadProgressPercent, 0)
             bridge?.renderFrame(frame, aodBrightness)
@@ -645,6 +717,11 @@ object DeviceStateReader {
         val dl = OwogNotificationListener.activeDownload.value
         val dlValid = dl != null && (now - dl.updatedAtMs) in 0L..DOWNLOAD_STALE_MS
 
+        val nav = OwogNotificationListener.activeNavigation.value
+        val navDir = nav?.takeIf { (now - it.updatedAtMs) in 0L..45_000L }?.direction
+
+        val timerSnap = GlyphRuntimeCoordinator.readTimerSnapshot(now)
+
         val recentNotif = OwogNotificationListener.lastNotification.value
         val notifAge = if (recentNotif != null) {
             (now - recentNotif.timestampMs).coerceAtLeast(0L)
@@ -655,6 +732,10 @@ object DeviceStateReader {
         return DeviceState(
             screenOn = screenOn,
             inCall = inCall,
+            timerActive = timerSnap != null,
+            timerRemainingSeconds = timerSnap?.first ?: 0,
+            timerTotalSeconds = timerSnap?.second ?: 0,
+            navigationDirection = navDir,
             typingActive = typingActive,
             downloading = dlValid,
             downloadProgressPercent = if (dlValid) dl?.progressPercent else null,

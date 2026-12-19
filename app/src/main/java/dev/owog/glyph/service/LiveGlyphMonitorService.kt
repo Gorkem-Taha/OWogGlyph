@@ -18,6 +18,7 @@ import dev.owog.glyph.R
 import dev.owog.glyph.core.AudioGlyphRenderer
 import dev.owog.glyph.core.AudioWaveMode
 import dev.owog.glyph.core.DynamicGlyphRenderer
+import dev.owog.glyph.core.DynamicModesRenderer
 import dev.owog.glyph.core.PresetAnimations
 import dev.owog.glyph.core.RuleEngine
 import dev.owog.glyph.core.SmartPowerPolicy
@@ -112,6 +113,12 @@ class LiveGlyphMonitorService : Service() {
                 wakeSignal.trySend(Unit)
             }
         }
+        scope.launch {
+            GlyphRuntimeCoordinator.activeTimer.collect {
+                forceStateRefresh.set(true)
+                wakeSignal.trySend(Unit)
+            }
+        }
         val hw = GlyphHardwareBridge(this, GlyphHardwareBridge.Mode.APP_LIVE)
         bridge = hw
         hw.connect { startRenderLoop() }
@@ -183,6 +190,8 @@ class LiveGlyphMonitorService : Service() {
             var frameIdx = 0
             var downloadTick = 0
             var chargeTick = 0
+            var timerTick = 0
+            var navTick = 0
             var audioTick = 0
             var lastAnimId: String? = null
             var lastCheckMs = 0L
@@ -221,7 +230,14 @@ class LiveGlyphMonitorService : Service() {
                         val notif = OwogNotificationListener.lastNotification.value
                         val dl = OwogNotificationListener.activeDownload.value
                         val dlActive = dl != null && (now - dl.updatedAtMs) in 0L..15_000L
+                        val nav = OwogNotificationListener.activeNavigation.value
+                        val navDir = nav?.takeIf { (now - it.updatedAtMs) in 0L..45_000L }?.direction
+                        val timerSnap = GlyphRuntimeCoordinator.readTimerSnapshot(now)
                         cachedState = cachedState.copy(
+                            timerActive = timerSnap != null,
+                            timerRemainingSeconds = timerSnap?.first ?: 0,
+                            timerTotalSeconds = timerSnap?.second ?: 0,
+                            navigationDirection = navDir,
                             typingActive = cachedState.screenOn && OwogTypingAccessibilityService.isTypingNow(now),
                             downloading = dlActive,
                             downloadProgressPercent = if (dlActive) dl?.progressPercent else null,
@@ -306,6 +322,48 @@ class LiveGlyphMonitorService : Service() {
                     }
 
                     val brightness = powerDecision.effectiveBrightness
+
+                    // Dynamic live digital clock
+                    if (anim.id == PresetAnimations.ID_LIVE_CLOCK) {
+                        lastAnimId = anim.id
+                        audioMonitor?.stop()
+                        val clockCal = Calendar.getInstance()
+                        val clockFrame = DynamicModesRenderer.renderLiveClockFrame(
+                            hour = clockCal.get(Calendar.HOUR_OF_DAY),
+                            minute = clockCal.get(Calendar.MINUTE),
+                            second = clockCal.get(Calendar.SECOND),
+                        )
+                        bridge?.renderFrame(clockFrame, brightness)
+                        waitOrWake(if (cachedState.screenOn) 500L else 1_000L)
+                        continue
+                    }
+
+                    // Dynamic Pomodoro / countdown timer
+                    if (anim.id == PresetAnimations.ID_POMODORO && cachedState.timerActive) {
+                        lastAnimId = anim.id
+                        audioMonitor?.stop()
+                        val timerFrame = DynamicModesRenderer.renderLiveTimerFrame(
+                            remainingSeconds = cachedState.timerRemainingSeconds,
+                            totalSeconds = cachedState.timerTotalSeconds,
+                            tick = timerTick++,
+                        )
+                        bridge?.renderFrame(timerFrame, brightness)
+                        waitOrWake(if (cachedState.screenOn) timerFrame.durationMs.toLong() else 600L)
+                        continue
+                    }
+
+                    // Dynamic turn-by-turn navigation arrows
+                    if (anim.id == PresetAnimations.ID_NAVIGATION && cachedState.navigationDirection != null) {
+                        lastAnimId = anim.id
+                        audioMonitor?.stop()
+                        val navFrame = DynamicModesRenderer.renderNavigationFrame(
+                            direction = cachedState.navigationDirection!!,
+                            tick = navTick++,
+                        )
+                        bridge?.renderFrame(navFrame, brightness)
+                        waitOrWake(if (cachedState.screenOn) navFrame.durationMs.toLong() else 350L)
+                        continue
+                    }
 
                     // Dynamic live download bar + real-time percentage
                     if (anim.id == PresetAnimations.ID_DOWNLOADING && cachedState.downloading) {

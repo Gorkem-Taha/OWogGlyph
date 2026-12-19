@@ -189,8 +189,28 @@
     <string name="trigger_in_call_sub">Telefon veya WhatsApp/Discord sesli görüşmesindeyken</string>
     <string name="trigger_app_notif_title">Uygulama Bildirimi</string>
     <string name="trigger_app_notif_sub">Seçili uygulamadan bildirim geldiğinde belirlenen süre yanar</string>
+    <string name="trigger_timer_title">Pomodoro / Sayaç</string>
+    <string name="trigger_timer_sub">Uygulama içi geri sayım çalışırken canlı sayaç ve halka</string>
     <string name="trigger_any_notif_title">Genel Bildirim (Tüm Uygulamalar)</string>
     <string name="trigger_any_notif_sub">Özel kuralı olmayan herhangi bir uygulamadan bildirim gelince</string>
+    <string name="trigger_nav_title">Navigasyon Okları (Beta)</string>
+    <string name="trigger_nav_sub">Google Maps, Waze veya Yandex yön bildirimlerinden canlı dönüş okları</string>
+
+    <!-- Pomodoro quick card, priority & full backup -->
+    <string name="pomodoro_card_title">Hızlı Pomodoro / Sayaç</string>
+    <string name="pomodoro_card_desc">Arka Glyph Matrix\'te doğrudan canlı geri sayım halkası başlatır</string>
+    <string name="pomodoro_running_status">Çalışıyor • %1$s kaldı</string>
+    <string name="pomodoro_finished_status">Tamamlandı!</string>
+    <string name="pomodoro_btn_min">%1$d dk</string>
+    <string name="pomodoro_btn_stop">Durdur</string>
+    <string name="priority_reset_btn">Önceliği Sıfırla</string>
+    <string name="priority_badge">P%1$d</string>
+    <string name="cd_priority_up">Önceliği artır</string>
+    <string name="cd_priority_down">Önceliği azalt</string>
+    <string name="backup_export_btn">Tam Yedek Al</string>
+    <string name="backup_restore_btn">Yedekten Dön</string>
+    <string name="backup_restored_toast">Yedek geri yüklendi (%1$d özel, %2$d kural)!</string>
+    <string name="backup_invalid_toast">Geçersiz yedek dosyası: %1$s</string>
 
     <!-- Live hero card & Smart Power controls -->
     <string name="hero_live_label">ŞU AN LED\'DE</string>
@@ -250,6 +270,8 @@
     <string name="cat_game">Oyun</string>
     <string name="cat_camera">Kamera</string>
     <string name="cat_text">Yazı</string>
+    <string name="cat_timer">Sayaç</string>
+    <string name="cat_nav">Navigasyon</string>
     <string name="cat_custom">Özel</string>
 
     <!-- Built-in preset names & descriptions -->
@@ -281,6 +303,12 @@
     <string name="preset_plasma_battery_desc">Şarj olurken gerçek pil yüzdesi ve senkron dolan piksel batarya</string>
     <string name="preset_equalizer_name">Canlı Ses Ekolayzeri</string>
     <string name="preset_equalizer_desc">Ortada aktif uygulama logosu, kenarlarda inip yükselen dikey çubuklar</string>
+    <string name="preset_live_clock_name">Canlı Dijital Saat</string>
+    <string name="preset_live_clock_desc">Gerçek saat/dakika ve dış çemberde 60 saniyelik dolum yayı</string>
+    <string name="preset_pomodoro_name">Pomodoro / Sayaç</string>
+    <string name="preset_pomodoro_desc">Canlı geri sayım süresi ve azalan dış çember yayı</string>
+    <string name="preset_navigation_name">Navigasyon Okları</string>
+    <string name="preset_navigation_desc">Aktif harita bildiriminden canlı dönüş yönü okları gösterir</string>
     <string name="preset_starfield_name">Gece Yıldızları</string>
     <string name="preset_starfield_desc">Gece ve Rahatsız Etme modu için hilal ay ve parıldayan yıldızlar</string>
     <string name="preset_owog_pulse_name">OWog Pulse</string>

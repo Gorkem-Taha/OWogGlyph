@@ -16,15 +16,22 @@ data class LiveGlyphStatus(
     val musicPlaying: Boolean = false,
 )
 
+data class ActiveTimerState(
+    val totalSeconds: Int,
+    val endEpochMs: Long,
+)
+
 /**
  * Process-local runtime coordinator preventing conflicts between:
  * - Official Nothing Glyph Toy service ([OwogGlyphToyService])
  * - Live background monitor service ([LiveGlyphMonitorService])
  * - Interactive Pixel Editor live LED test mode
  *
- * Also exposes real live service state and currently rendered LED status to the UI.
+ * Also manages the built-in Pomodoro/countdown timer and exposes live LED status to the UI.
  */
 object GlyphRuntimeCoordinator {
+    private const val TIMER_DONE_HOLD_MS = 6_000L
+
     private val _liveServiceRunning = MutableStateFlow(false)
     val liveServiceRunning: StateFlow<Boolean> = _liveServiceRunning.asStateFlow()
 
@@ -36,6 +43,9 @@ object GlyphRuntimeCoordinator {
 
     private val _liveStatus = MutableStateFlow(LiveGlyphStatus())
     val liveStatus: StateFlow<LiveGlyphStatus> = _liveStatus.asStateFlow()
+
+    private val _activeTimer = MutableStateFlow<ActiveTimerState?>(null)
+    val activeTimer: StateFlow<ActiveTimerState?> = _activeTimer.asStateFlow()
 
     fun setLiveServiceRunning(running: Boolean) {
         _liveServiceRunning.value = running
@@ -59,5 +69,32 @@ object GlyphRuntimeCoordinator {
         if (_liveStatus.value != status) {
             _liveStatus.value = status
         }
+    }
+
+    fun startTimerMinutes(minutes: Int) {
+        val totalSec = (minutes.coerceIn(1, 180)) * 60
+        _activeTimer.value = ActiveTimerState(
+            totalSeconds = totalSec,
+            endEpochMs = System.currentTimeMillis() + totalSec * 1_000L,
+        )
+    }
+
+    fun stopTimer() {
+        _activeTimer.value = null
+    }
+
+    /**
+     * Returns Pair(remainingSeconds, totalSeconds) while timer is running or within the
+     * 6-second completion checkmark celebration window, or null once finished.
+     */
+    fun readTimerSnapshot(nowMs: Long = System.currentTimeMillis()): Pair<Int, Int>? {
+        val t = _activeTimer.value ?: return null
+        val diffMs = t.endEpochMs - nowMs
+        if (diffMs < -TIMER_DONE_HOLD_MS) {
+            _activeTimer.value = null
+            return null
+        }
+        val remSec = if (diffMs <= 0L) 0 else ((diffMs + 999L) / 1_000L).toInt()
+        return Pair(remSec.coerceIn(0, t.totalSeconds), t.totalSeconds)
     }
 }

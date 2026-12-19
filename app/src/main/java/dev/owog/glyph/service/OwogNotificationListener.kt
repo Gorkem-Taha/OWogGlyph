@@ -3,6 +3,8 @@ package dev.owog.glyph.service
 import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import dev.owog.glyph.core.NavigationDirection
+import dev.owog.glyph.core.NavigationParser
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,6 +22,12 @@ data class ActiveDownloadState(
     val updatedAtMs: Long,
 )
 
+data class ActiveNavigationState(
+    val packageName: String,
+    val direction: NavigationDirection,
+    val updatedAtMs: Long,
+)
+
 /**
  * Optional rootless NotificationListenerService providing:
  * 1) Per-app 5-second notification glyph triggers (package name + timestamp only).
@@ -32,12 +40,23 @@ class OwogNotificationListener : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         recomputeActiveDownload()
+        recomputeActiveNavigation()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val posted = sbn ?: return
         val pkg = posted.packageName ?: return
         if (pkg == applicationContext.packageName) return
+
+        val navDir = extractNavigationDirection(posted)
+        if (navDir != null) {
+            _activeNavigation.value = ActiveNavigationState(
+                packageName = pkg,
+                direction = navDir,
+                updatedAtMs = System.currentTimeMillis(),
+            )
+            return
+        }
 
         val progress = extractDownloadProgress(posted)
         if (progress != null) {
@@ -49,18 +68,33 @@ class OwogNotificationListener : NotificationListenerService() {
             return
         }
 
-        // Ignore ongoing/silent progress-like updates for the 5-second notification popup trigger
+        // Ignore ongoing/silent progress-like updates for the notification popup trigger
         val flags = posted.notification?.flags ?: 0
         val isOngoing = (flags and Notification.FLAG_ONGOING_EVENT) != 0
         if (!isOngoing) {
             _lastNotification.value = RecentNotification(pkg, System.currentTimeMillis())
         }
         recomputeActiveDownload()
+        recomputeActiveNavigation()
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         super.onNotificationRemoved(sbn)
         recomputeActiveDownload()
+        recomputeActiveNavigation()
+    }
+
+    private fun recomputeActiveNavigation() {
+        val active = runCatching { activeNotifications }.getOrNull() ?: return
+        val best = active
+            .asSequence()
+            .filter { it.packageName != applicationContext.packageName }
+            .mapNotNull { sbn ->
+                val dir = extractNavigationDirection(sbn) ?: return@mapNotNull null
+                ActiveNavigationState(sbn.packageName, dir, System.currentTimeMillis())
+            }
+            .firstOrNull()
+        _activeNavigation.value = best
     }
 
     private fun recomputeActiveDownload() {
@@ -83,6 +117,22 @@ class OwogNotificationListener : NotificationListenerService() {
 
         private val _activeDownload = MutableStateFlow<ActiveDownloadState?>(null)
         val activeDownload: StateFlow<ActiveDownloadState?> = _activeDownload.asStateFlow()
+
+        private val _activeNavigation = MutableStateFlow<ActiveNavigationState?>(null)
+        val activeNavigation: StateFlow<ActiveNavigationState?> = _activeNavigation.asStateFlow()
+
+        fun extractNavigationDirection(sbn: StatusBarNotification): NavigationDirection? {
+            val pkg = sbn.packageName ?: return null
+            if (!NavigationParser.isNavigationPackage(pkg)) return null
+            val notification = sbn.notification ?: return null
+            val isOngoing = (notification.flags and Notification.FLAG_ONGOING_EVENT) != 0
+            if (!isOngoing) return null
+            val extras = notification.extras ?: return null
+            val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+            val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+                ?: extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()
+            return NavigationParser.parseFromNotification(pkg, title, text)
+        }
 
         private val DOWNLOAD_KEYWORDS = listOf(
             "download", "indir", "updating", "güncellen", "installing", "yüklen",

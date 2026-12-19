@@ -129,6 +129,7 @@ import dev.owog.glyph.service.GlyphHardwareBridge
 import dev.owog.glyph.service.GlyphRuntimeCoordinator
 import dev.owog.glyph.service.LiveGlyphMonitorService
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -261,6 +262,18 @@ private fun StatesScreen(
     val liveRunning by GlyphRuntimeCoordinator.liveServiceRunning.collectAsState()
     val toyBound by GlyphRuntimeCoordinator.toyServiceBound.collectAsState()
     val liveStatus by GlyphRuntimeCoordinator.liveStatus.collectAsState()
+    val activeTimer by GlyphRuntimeCoordinator.activeTimer.collectAsState()
+    var timerUiTick by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(activeTimer) {
+        while (activeTimer != null) {
+            timerUiTick++
+            delay(1_000L)
+        }
+    }
+    val timerSnap = remember(activeTimer, timerUiTick) {
+        GlyphRuntimeCoordinator.readTimerSnapshot()
+    }
 
     val hasUsage = remember(appState, permRefreshTick) { hasUsageStatsPermission(context) }
     val hasNotif = remember(appState, permRefreshTick) { hasNotificationListenerPermission(context) }
@@ -282,17 +295,25 @@ private fun StatesScreen(
         )
     }
 
-    val stateTriggers = listOf(
-        GlyphTrigger.SCREEN_OFF_AOD,
-        GlyphTrigger.SCREEN_ON,
-        GlyphTrigger.IN_CALL,
-        GlyphTrigger.ANY_NOTIFICATION,
-        GlyphTrigger.DOWNLOADING,
-        GlyphTrigger.TYPING,
-        GlyphTrigger.CHARGING,
-        GlyphTrigger.MUSIC_PLAYING,
-        GlyphTrigger.DND_NIGHT,
-    )
+    val stateTriggers = remember(appState.data.rules) {
+        val base = listOf(
+            GlyphTrigger.IN_CALL,
+            GlyphTrigger.TIMER_ACTIVE,
+            GlyphTrigger.ANY_NOTIFICATION,
+            GlyphTrigger.NAVIGATION,
+            GlyphTrigger.DOWNLOADING,
+            GlyphTrigger.TYPING,
+            GlyphTrigger.MUSIC_PLAYING,
+            GlyphTrigger.CHARGING,
+            GlyphTrigger.DND_NIGHT,
+            GlyphTrigger.SCREEN_OFF_AOD,
+            GlyphTrigger.SCREEN_ON,
+        )
+        base.sortedByDescending { trig ->
+            appState.data.rules.firstOrNull { it.trigger == trig && it.targetPackage == null }?.priority
+                ?: trig.defaultPriority
+        }
+    }
 
     val liveAnim = remember(appState, liveStatus.activeAnimationId) {
         val id = liveStatus.activeAnimationId
@@ -555,6 +576,71 @@ private fun StatesScreen(
                         shape = RoundedCornerShape(12.dp),
                     ) {
                         Text(stringResource(R.string.open_toys_manager), color = Color.White)
+                    }
+                }
+            }
+        }
+
+        // Quick Pomodoro / Countdown Timer card
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = NothingColors.Surface),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.pomodoro_card_title),
+                                color = NothingColors.TextPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp,
+                            )
+                            val subText = if (timerSnap != null) {
+                                val rem = timerSnap.first
+                                if (rem <= 0) {
+                                    stringResource(R.string.pomodoro_finished_status)
+                                } else {
+                                    val formatted = "%02d:%02d".format(rem / 60, rem % 60)
+                                    stringResource(R.string.pomodoro_running_status, formatted)
+                                }
+                            } else {
+                                stringResource(R.string.pomodoro_card_desc)
+                            }
+                            Text(
+                                subText,
+                                color = if (timerSnap != null) Color(0xFF4ADE80) else NothingColors.TextMuted,
+                                fontSize = 11.sp,
+                                fontFamily = if (timerSnap != null) FontFamily.Monospace else FontFamily.Default,
+                            )
+                        }
+                        if (timerSnap != null) {
+                            OutlinedButton(
+                                onClick = { GlyphRuntimeCoordinator.stopTimer() },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Text(stringResource(R.string.pomodoro_btn_stop), color = NothingColors.Red, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(5, 15, 25).forEach { mins ->
+                            OutlinedButton(
+                                onClick = { GlyphRuntimeCoordinator.startTimerMinutes(mins) },
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                            ) {
+                                Text(
+                                    stringResource(R.string.pomodoro_btn_min, mins),
+                                    color = NothingColors.TextPrimary,
+                                    fontSize = 11.sp,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -924,20 +1010,38 @@ private fun StatesScreen(
         }
 
         item {
-            Text(
-                stringResource(R.string.section_state_rules),
-                color = NothingColors.TextMuted,
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
-                modifier = Modifier.padding(top = 4.dp),
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    stringResource(R.string.section_state_rules),
+                    color = NothingColors.TextMuted,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                )
+                TextButton(
+                    onClick = { GlyphRepository.resetRulePriorities() },
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                ) {
+                    Text(
+                        stringResource(R.string.priority_reset_btn),
+                        color = NothingColors.Red,
+                        fontSize = 11.sp,
+                    )
+                }
+            }
         }
 
-        items(stateTriggers) { trigger ->
+        items(stateTriggers, key = { it.name }) { trigger ->
             val rule = appState.data.rules.firstOrNull {
                 it.trigger == trigger && it.targetPackage == null
             }
             val anim = appState.allAnimations.find { it.id == rule?.animationId }
+            val priorityVal = rule?.priority ?: trigger.defaultPriority
             Card(
                 colors = CardDefaults.cardColors(containerColor = NothingColors.Surface),
                 shape = RoundedCornerShape(14.dp),
@@ -961,13 +1065,50 @@ private fun StatesScreen(
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(trigger.localizedTitle(), color = NothingColors.TextPrimary, fontWeight = FontWeight.Medium)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(trigger.localizedTitle(), color = NothingColors.TextPrimary, fontWeight = FontWeight.Medium)
+                            Text(
+                                stringResource(R.string.priority_badge, priorityVal),
+                                color = NothingColors.TextMuted,
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                        }
                         Text(
                             anim?.localizedName() ?: stringResource(R.string.not_selected_tap),
                             color = NothingColors.Red,
                             fontSize = 12.sp,
                         )
                         Text(trigger.localizedSubtitle(), color = NothingColors.TextMuted, fontSize = 11.sp)
+                    }
+                    if (rule != null) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            IconButton(
+                                onClick = { GlyphRepository.adjustRulePriority(rule.id, +5) },
+                                modifier = Modifier.size(26.dp),
+                            ) {
+                                Icon(
+                                    Icons.Default.ArrowUpward,
+                                    contentDescription = stringResource(R.string.cd_priority_up),
+                                    tint = NothingColors.TextMuted,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = { GlyphRepository.adjustRulePriority(rule.id, -5) },
+                                modifier = Modifier.size(26.dp),
+                            ) {
+                                Icon(
+                                    Icons.Default.ArrowDownward,
+                                    contentDescription = stringResource(R.string.cd_priority_down),
+                                    tint = NothingColors.TextMuted,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
                     }
                     Switch(
                         checked = rule?.enabled == true,
@@ -2022,6 +2163,28 @@ private fun GalleryScreen(
         }
     }
 
+    val backupRestoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            runCatching {
+                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    ?: error(context.getString(R.string.gallery_file_read_error))
+                GlyphRepository.importFullBackupJson(raw).onSuccess { (anims, rules) ->
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.backup_restored_toast, anims, rules),
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }.onFailure { err ->
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.backup_invalid_toast, err.message.orEmpty()),
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+        }
+    }
+
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -2050,31 +2213,54 @@ private fun GalleryScreen(
         }
 
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = { fileImportLauncher.launch("*/*") },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.gallery_import_file), fontSize = 12.sp)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { fileImportLauncher.launch("*/*") },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.gallery_import_file), fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = { showPasteImport = true },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(stringResource(R.string.gallery_paste_json), fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val json = GlyphCodec.encodeBundle(appState.allAnimations)
+                            shareJsonFile(context, "owogglyph_pack.owogglyph.json", json)
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.gallery_export_all), fontSize = 12.sp)
+                    }
                 }
-                OutlinedButton(
-                    onClick = { showPasteImport = true },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(stringResource(R.string.gallery_paste_json), fontSize = 12.sp)
-                }
-                OutlinedButton(
-                    onClick = {
-                        val json = GlyphCodec.encodeBundle(appState.allAnimations)
-                        shareJsonFile(context, "owogglyph_pack.owogglyph.json", json)
-                    },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.gallery_export_all), fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            val json = GlyphRepository.exportFullBackupJson()
+                            shareJsonFile(context, "owogglyph_backup.owogglyph.json", json)
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.backup_export_btn), fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = { backupRestoreLauncher.launch("*/*") },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.backup_restore_btn), fontSize = 12.sp)
+                    }
                 }
             }
         }
