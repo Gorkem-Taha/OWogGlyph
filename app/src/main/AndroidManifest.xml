@@ -103,7 +103,7 @@
             </intent-filter>
         </service>
 
-        <!-- Optional Privacy-First Rootless Typing Detector (never reads text content) -->
+        <!-- Optional typing detector (canRetrieveWindowContent=false; never reads text) -->
         <service
             android:name=".service.OwogTypingAccessibilityService"
             android:exported="true"

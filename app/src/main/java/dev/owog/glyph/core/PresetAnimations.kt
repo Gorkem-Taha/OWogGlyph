@@ -7,8 +7,8 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * 22 handcrafted monochrome (0..255) pixel art animations tailored for the
- * 25x25 circular Nothing Phone (3) Glyph Matrix across device states and popular apps.
+ * Built-in monochrome (0..255) pixel animations for the 25x25 circular Nothing Phone (3)
+ * Glyph Matrix across device states and common apps.
  */
 object PresetAnimations {
 
@@ -95,7 +95,7 @@ object PresetAnimations {
         GlyphRule("rule_app_fg_yt_stock", GlyphTrigger.APP_FOREGROUND, "com.google.android.youtube", "YouTube", ID_YOUTUBE),
         GlyphRule("rule_app_fg_spotify", GlyphTrigger.APP_FOREGROUND, "com.spotify.music", "Spotify", ID_SPOTIFY),
 
-        // Banking apps -> cute money animation
+        // Banking & finance apps -> spinning coin animation
         GlyphRule("rule_app_fg_akbank", GlyphTrigger.APP_FOREGROUND, "com.akbank.android.apps.akbank_direkt", "Akbank", ID_MONEY),
         GlyphRule("rule_app_fg_iscep", GlyphTrigger.APP_FOREGROUND, "com.pozitron.iscep", "İşCep", ID_MONEY),
         GlyphRule("rule_app_fg_ziraat", GlyphTrigger.APP_FOREGROUND, "com.ziraat.ziraatmobil", "Ziraat Mobil", ID_MONEY),
@@ -140,7 +140,7 @@ object PresetAnimations {
                     rect(5, 12, 5, 1, 210)
                     rect(15, 12, 5, 1, 210)
                 } else if (p.happy) {
-                    // Cute happy arched eyes (^ ^)
+                    // Arched happy eyes (^ ^)
                     set(5, 13, 210); set(6, 12, 255); set(7, 11, 255); set(8, 12, 255); set(9, 13, 210)
                     set(15, 13, 210); set(16, 12, 255); set(17, 11, 255); set(18, 12, 255); set(19, 13, 210)
                     // Little cheek blushes
@@ -178,7 +178,7 @@ object PresetAnimations {
         )
     }
 
-    /** Cute person holding a phone up to their ear with animated sound waves during calls. */
+    /** Person holding a phone handset with animated call waves. */
     private fun phoneCallPerson(): GlyphAnimation {
         val frames = (0..5).map { step ->
             CanvasBuilder().apply {
@@ -222,8 +222,7 @@ object PresetAnimations {
     }
 
     /**
-     * Clean large rounded speech bubble with 3 smoothly waving & glowing typing dots
-     * tailored for crisp readability on the 25x25 circular LED matrix.
+     * Rounded speech bubble with 3 waving typing dots sized for 25x25 LED readability.
      */
     private fun typingAnimation(): GlyphAnimation {
         val totalFrames = 15
@@ -299,7 +298,7 @@ object PresetAnimations {
         )
     }
 
-    /** Cute Instagram pixel camera frame with animated lens glint and shutter flash. */
+    /** Instagram camera outline with rotating lens highlight and shutter flash. */
     private fun instagramAnim(): GlyphAnimation {
         val frames = (0..7).map { step ->
             CanvasBuilder().apply {
@@ -324,7 +323,7 @@ object PresetAnimations {
                 val gy = (12.0 + sin(angle) * 2.0).roundToInt()
                 set(gx, gy, 255)
                 if (step == 3) {
-                    // Cute corner flash sparkles
+                    // Corner flash points
                     set(12, 2, 200); set(22, 12, 200); set(12, 22, 200); set(2, 12, 200)
                 }
             }.buildFrame(if (step == 3) 140 else 170)
@@ -339,7 +338,7 @@ object PresetAnimations {
         )
     }
 
-    /** Cute WhatsApp speech bubble with ringing pixel handset & floating notification dots. */
+    /** WhatsApp chat bubble with ringing handset and signal arcs. */
     private fun whatsappAnim(): GlyphAnimation {
         val frames = (0..5).map { step ->
             CanvasBuilder().apply {
@@ -348,7 +347,7 @@ object PresetAnimations {
                 line(6, 17, 4, 20, 210)
                 line(4, 20, 8, 19, 210)
 
-                // Cute curved phone handset inside with gentle ring wiggle
+                // Curved handset inside bubble with subtle ring motion
                 val wiggle = if (step % 2 == 0) 0 else 1
                 val pts = listOf(
                     Pair(9, 8 + wiggle), Pair(10, 8 + wiggle),
@@ -377,7 +376,7 @@ object PresetAnimations {
         )
     }
 
-    /** Cute Telegram paper airplane gliding diagonally with sparkling star trail. */
+    /** Telegram paper airplane gliding diagonally with trailing dots. */
     private fun telegramAnim(): GlyphAnimation {
         val offsets = listOf(-4, -2, 0, 2, 4, 2, 0, -2)
         val frames = offsets.mapIndexed { idx, off ->
@@ -413,7 +412,7 @@ object PresetAnimations {
         )
     }
 
-    /** Cute spinning shiny pixel coin + sparkles for banking & finance apps. */
+    /** Spinning coin animation for banking and finance apps. */
     private fun moneyBanksAnim(): GlyphAnimation {
         val widths = listOf(7.0, 5.5, 3.2, 1.4, 3.2, 5.5)
         val frames = widths.mapIndexed { step, rx ->
@@ -440,7 +439,7 @@ object PresetAnimations {
                     line(12, 5, 12, 19, 255)
                 }
 
-                // Cute orbiting coin sparkles
+                // Orbiting corner glints
                 val sp = listOf(Pair(5, 6), Pair(19, 6), Pair(5, 18), Pair(19, 18))
                 val active = sp[step % sp.size]
                 set(active.first, active.second, 255)
@@ -531,7 +530,7 @@ object PresetAnimations {
         )
     }
 
-    /** Cute pixel mail envelope that pops open with a glowing letter & sparkle (5s notification). */
+    /** Mail envelope opening to reveal a letter icon (notification alert). */
     private fun mailNotificationAnim(): GlyphAnimation {
         val frames = (0..5).map { step ->
             CanvasBuilder().apply {

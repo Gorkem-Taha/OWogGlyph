@@ -165,8 +165,8 @@
 
     <string name="onboarding_step1_title">Welcome to OWogGlyph</string>
     <string name="onboarding_step1_body" formatted="false">Turn your Nothing Phone (3) 25×25 Glyph Matrix into a live pixel studio — custom animations, per-app logos, live charging %, download bar, and audio equalizer.</string>
-    <string name="onboarding_badge_rootless" formatted="false">100% Rootless • Official Nothing SDK</string>
-    <string name="onboarding_badge_privacy">Offline-First • Zero Telemetry or Ads</string>
+    <string name="onboarding_badge_rootless">No Root Required • Official Nothing SDK</string>
+    <string name="onboarding_badge_privacy">On-Device Only • No Internet Permission</string>
     <string name="onboarding_badge_share">Shareable .owogglyph.json Pixel Packs</string>
 
     <string name="onboarding_step2_title">Optional Permissions</string>
@@ -320,7 +320,7 @@
     <string name="preset_matrix_rain_name">Digital Rain</string>
     <string name="preset_matrix_rain_desc">Falling pixel drops inspired by the Matrix</string>
     <string name="preset_cyber_cat_name">Cyber Cat</string>
-    <string name="preset_cyber_cat_desc">Playful blinking pixel cat face</string>
+    <string name="preset_cyber_cat_desc">Blinking pixel cat face</string>
     <string name="preset_game_invader_name">Pixel Invader</string>
     <string name="preset_game_invader_desc">Classic retro arcade invader for gaming apps</string>
     <string name="preset_camera_shutter_name">Camera Shutter</string>

@@ -5,9 +5,8 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Handcrafted crisp 11x11 (center region x=7..17, y=7..17) monochrome logos
- * for popular audio/video apps, plus a circular 360-degree reactive audio wave
- * renderer around the outer perimeter of the 25x25 Glyph Matrix.
+ * Built-in 11x11 (center x=7..17, y=7..17) monochrome app logos paired with
+ * vertical rising/falling equalizer bars around the 25x25 Glyph Matrix.
  */
 object AudioGlyphRenderer {
 
@@ -59,7 +58,7 @@ object AudioGlyphRenderer {
         GENERIC_MUSIC,
     }
 
-    /** Matches known media/social/browser package names to handcrafted crisp mini logos. */
+    /** Matches known media, social, and browser package names to built-in 11x11 icons. */
     fun resolveBuiltInLogo(packageName: String?): BuiltInLogo? {
         val pkg = packageName?.lowercase()?.trim() ?: return null
         return when {
@@ -106,7 +105,7 @@ object AudioGlyphRenderer {
 
     /**
      * Renders a 25x25 frame with:
-     * - Center (x=7..17, y=7..17): handcrafted logo for known apps, dynamic 11x11 app icon, or music note.
+     * - Center (x=7..17, y=7..17): built-in 11x11 app logo, extracted launcher icon, or music note.
      * - Left & Right (x=1,3,5 & x=19,21,23): 6 crisp tall vertical equalizer bars rising & falling.
      * - Top & Bottom (x=8,10,12,14,16): 5+5 crisp vertical bars pulsing inward from top & bottom edges.
      */

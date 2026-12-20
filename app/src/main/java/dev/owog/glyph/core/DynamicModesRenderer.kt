@@ -116,7 +116,7 @@ object DynamicModesRenderer {
      * Countdown / Pomodoro timer:
      * - Outer circular rim depletes smoothly with remaining fraction.
      * - Center shows remaining minutes ("25M") or final seconds ("42S").
-     * - Shows a celebratory blinking checkmark when finished (remainingSeconds == 0).
+     * - Displays a blinking checkmark when finished (remainingSeconds == 0).
      */
     fun renderLiveTimerFrame(
         remainingSeconds: Int,

@@ -1,66 +1,94 @@
 # OWogGlyph
 
-**100% Rootless 25×25 Glyph Matrix Pixel Studio, Live State & Per-App Rule Engine for Nothing Phone (3)**
+[![Android CI](https://github.com/Gorkem-Taha/OWogGlyph/actions/workflows/android-ci.yml/badge.svg)](https://github.com/Gorkem-Taha/OWogGlyph/actions/workflows/android-ci.yml)
 
-> *Built with Nothing's official `glyph-matrix-sdk-2.0.aar` — offline-first, zero ads, zero telemetry, English & Turkish UI.*
+Native Android app and Glyph Toy for controlling the circular 25×25 Glyph Matrix on **Nothing Phone (3)** without root. Built on Nothing's official `glyph-matrix-sdk-2.0.aar` with Kotlin and Jetpack Compose.
 
----
+OWogGlyph combines a frame-by-frame pixel editor, a GIF/image converter, and a priority-based rule engine that updates the back LEDs based on device state, active apps, notifications, audio playback, charging, downloads, timers, and navigation.
 
-## Highlights (v2.0.0)
+## Compatibility
 
-- **Pro 25×25 Pixel Art & Animation Studio**
-  - Circular 25×25 touch-drag canvas with 4 monochrome brightness levels (`0 / 75 / 160 / 255` → hardware `0..4095`).
-  - **Pro Tools**: 40-step Undo/Redo, **Onion Skin** ghost overlay, **Flood Fill**, **Horizontal Symmetry** brush, **Line & Circle** shape tools, **4-way Shift**, Flip, Invert, and live LED test preview.
-  - **Multi-Frame GIF & Image Importer**: Convert GIFs (up to 32 frames) or PNG/JPEG/WebP images with live threshold, contrast, speed, and invert sliders.
-  - **Compact Pixel Fonts**: Crisp `3×5` and `5×7` bitmap fonts supporting ASCII and Turkish (`Ç Ğ İ Ö Ş Ü`) with auto-marquee scrolling.
-- **26 Built-In Animations & Live Dynamic Modes**
-  - **Audio Equalizer + Active App Logo**: Handcrafted `11×11` pixel logos (YouTube, ReVanced, Spotify, Instagram, TikTok, WhatsApp, Telegram, Discord, Twitch, Netflix, browsers, etc.) + automatic icon extraction for *any* other app, surrounded by vertical rising/falling equalizer bars. Choose between **Live Audio Sync** (`Visualizer(0)`) or **No-Permission Rhythm** mode, including screen-off support.
-  - **Live Charging %**: Real-time battery percentage, synced filling pixel battery bar, and clockwise outer charge arc.
-  - **Live Download % Bar**: Real-time download percentage and progress bar from Android progress notifications.
-  - **Live Digital Clock**: Stacked `HH / MM` with a 60-second clockwise outer ring.
-  - **Quick Pomodoro / Timer**: One-tap 5 / 15 / 25 min countdown ring directly on the back LEDs with completion checkmark.
-  - **Navigation Turn Arrows (Beta)**: Live left/right/straight/U-turn/arrived pixel arrows parsed from Google Maps, Waze, Yandex, OsmAnd, and HERE notifications (EN & TR).
-  - **Smooth Typing Bubble (`…`)**, Phone Call, Awake/Sleeping Eyes, Social, Banking/Finance, and Mail presets.
-- **Smart Power & Sensor Controls**
-  - **Pocket Mode** (proximity sensor auto-off) and optional **Flip to Glyph Only** (face-down gravity sensor).
-  - **Night / Quiet Schedule** (handles overnight ranges such as `23:00–07:00` with Dim `15%` or LED Off).
-  - **Live Status Hero Card** with one-tap **Pause / Resume**, customizable rule priorities (`↑ / ↓`), configurable notification duration (`3–15 s`), fallback **All Notifications** rule, and **Boot Auto-Start**.
-- **Share & Full Backup (`.owogglyph.json`)**
-  - Share single animations or packs (`schemaVersion = 1`) via file or clipboard, or export/restore a **Full Backup** (all custom animations, rules, priorities, and settings).
+- **Primary target**: Nothing Phone (3) (`Glyph.DEVICE_23112`, 25×25 circular matrix, 0–4095 brightness)
+- **Runtime downsampling**: Nothing Phone (4a) Pro (`Glyph.DEVICE_25111p`, 13×13)
+- **Android**: 14+ (`minSdk = 34`, `targetSdk = 35`)
+- **Root**: Not required
+- **Languages**: English and Turkish (`values-tr`)
 
----
+## Features
 
-## Privacy & Permissions (100% Offline, No Root)
+### Pixel Editor & Importer
+- 25×25 circular touch-drag canvas with 4 monochrome brightness levels (`0`, `75`, `160`, `255` scaled to `0..4095`) and padding-accurate touch mapping.
+- Multi-frame timeline with per-frame duration (`60–1500 ms`), duplicate/add/delete, live playback, and optional real-time LED preview on hardware.
+- Drawing tools: brush, 4-way flood fill, line, circle, horizontal symmetry drawing, 4-way frame shift, flip, invert, onion-skin ghost overlay, and 40-step undo/redo.
+- Compact `3×5` and `5×7` bitmap fonts (ASCII + Turkish `Ç Ğ İ Ö Ş Ü`) with automatic marquee scrolling for longer text.
+- GIF (up to 32 frames) and static PNG/JPEG/WebP importer with live threshold, contrast, playback speed, and invert controls.
 
-OWogGlyph does **not** request `INTERNET` permission and does **not** include `QUERY_ALL_PACKAGES`. Every trigger permission is optional:
+### Live Modes & Automatic Rules
+Includes 26 built-in animations and a configurable priority rule engine (`↑ / ↓` priority controls + reset):
 
-| Permission | Purpose | Privacy Guarantee |
-|---|---|---|
-| `com.nothing.ketchum.permission.ENABLE` | Drives the 25×25 Glyph Matrix via official Nothing SDK | Hardware LED control only |
-| Usage Access (`PACKAGE_USAGE_STATS`) | Detects foreground app for per-app pixel rules | Processed locally, never logged |
-| Notification Listener | 5–15s app alerts, live download %, active media app logo, navigation arrows | Never reads or stores personal message text |
-| Accessibility Service (optional) | Detects keyboard typing events for the `…` animation | `canRetrieveWindowContent="false"` — never reads typed text or passwords |
-| Microphone (`RECORD_AUDIO`, optional) | Required by Android's `Visualizer(0)` for real-time audio sync | Never records room audio; releases immediately on pause; rhythm mode needs zero permission |
+- **Audio equalizer with app logo**: Displays the active audio app's icon in the center (14 built-in 11×11 logos + automatic launcher icon extraction for other apps) with vertical equalizer bars on the sides. Supports live audio sync via Android `Visualizer(0)` or a no-permission rhythm mode, including while the screen is off.
+- **Charging**: Live battery percentage, synchronized battery bar fill, and outer charge arc.
+- **Downloads**: Live percentage and progress bar read from standard Android download notifications.
+- **Clock, Pomodoro & Navigation**: Live digital clock with a 60-second outer ring, an in-app 5/15/25-minute Pomodoro timer, and turn-by-turn arrows parsed from Google Maps, Waze, Yandex, OsmAnd, and HERE notifications.
+- **Device & app triggers**: In-call, per-app notifications (configurable `3–15 s` window), fallback all-notifications rule, typing indicator (`…`), foreground app rules, Do Not Disturb, screen off (AOD), and idle screen on.
 
-See [PRIVACY.md](PRIVACY.md) for the full policy.
+### Power & Sensor Controls
+- **Pocket Mode**: Turns off the matrix when the proximity sensor is covered.
+- **Flip to Glyph Only**: Optional face-down gravity sensor filter so LEDs only light when the phone rests screen-down.
+- **Night Schedule**: Time-range scheduler (supports overnight spans such as `23:00–07:00`) to dim LEDs to `15%` or turn them off.
+- **Live Status & Pause**: Top status card showing what is currently active on the matrix with a one-tap pause/resume button and optional boot auto-start.
 
----
+### Sharing & Backups
+- Export or import individual animations and packs as `.owogglyph.json` (`schemaVersion = 1`) via file picker, Android Share Sheet, or clipboard.
+- Full backup/restore exports all custom animations, rules, priorities, and settings into a single JSON file.
 
-## Build & Install
+## Permissions
 
-Requirements: **JDK 17** and **Android SDK (API 35)**.
+OWogGlyph does not request `INTERNET` or `QUERY_ALL_PACKAGES`. App listing uses a standard `<queries>` launcher intent filter. All trigger permissions are optional and can be managed from the setup wizard or the States tab:
 
-```bash
-./gradlew testDebugUnitTest lintDebug assembleDebug
+| Permission | Used For | Notes |
+| --- | --- | --- |
+| `com.nothing.ketchum.permission.ENABLE` | Sending 25×25 frames to Nothing's Glyph service | Required for hardware output |
+| Usage Access (`PACKAGE_USAGE_STATS`) | Detecting the current foreground app | Read locally; never stored or sent |
+| Notification Listener | Per-app alerts, download %, active media app logo, navigation turns | Does not store or transmit personal message bodies |
+| Accessibility Service | Detecting typing events for the `…` animation | `canRetrieveWindowContent="false"`; never reads text or passwords |
+| `RECORD_AUDIO` | Global output mix capture via `Visualizer(0)` | Does not record room audio; released immediately on pause; rhythm mode works without it |
+| `POST_NOTIFICATIONS` / `RECEIVE_BOOT_COMPLETED` | Foreground service notification and optional auto-start after reboot | Can be toggled off anytime |
+
+See [PRIVACY.md](PRIVACY.md) for details.
+
+### Known Platform Notes
+- **System charging animation**: When plugging in a charger, Nothing OS briefly plays its own built-in charging animation before returning matrix control to third-party apps. This can be disabled in *Settings → Glyph Interface* if preferred.
+- **DRM audio streams**: Protected streams (such as Netflix) or certain Bluetooth offload paths may output zeroed buffers to Android's `Visualizer(0)`. OWogGlyph detects sustained silence and falls back to the rhythm bars automatically.
+
+## Architecture
+
+```text
+app/src/main/java/dev/owog/glyph/
+├── core/       Pure JVM models, 25×25 geometry, fonts, presets, rule engine,
+│               audio/clock/timer/navigation renderers, editor ops, JSON codec
+├── data/       Local JSON persistence (v1→v5 migrations) and GIF/image importer
+├── service/    Ref-counted GlyphMatrixManager session, Live & Toy services,
+│               audio visualizer, sensor guard, notification & typing listeners
+└── ui/         Jetpack Compose screens (States, Apps, Editor, Gallery, Onboarding)
 ```
 
-Install on a USB-connected Nothing Phone (3):
+- `core/` has zero Android framework dependencies and is covered by JVM unit tests (`OWogGlyphCoreTest`).
+- `SharedGlyphSession` in `GlyphHardwareBridge.kt` reference-counts Nothing's process-wide singleton `GlyphMatrixManager` so unbinding the Toy service (for example during AOD updates) never drops an active Live Monitor session.
+
+## Building from Source
+
+Requires **JDK 17** and **Android SDK (API 35)**.
 
 ```bash
+# Run unit tests, lint, and build debug APK
+./gradlew testDebugUnitTest lintDebug assembleDebug
+
+# Install debug build via ADB
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Release build (with R8 minification & resource shrinking):
+Release builds enable R8 minification and resource shrinking (`~2.6 MB` APK):
 
 ```bash
 # Optional signing via environment variables:
@@ -68,11 +96,9 @@ Release build (with R8 minification & resource shrinking):
 ./gradlew assembleRelease
 ```
 
----
+Prebuilt APKs are also attached to [GitHub Releases](https://github.com/Gorkem-Taha/OWogGlyph/releases).
 
-## Türkçe Özet
+## License
 
-**OWogGlyph**, Nothing Phone (3) 25×25 yuvarlak Glyph Matrix için **%100 rootsuz**, reklamsız ve tamamen çevrimdışı çalışan piksel animasyon stüdyosu ve akıllı LED otomasyon uygulamasıdır:
-- **26 hazır animasyon** + canlı pil yüzdesi, canlı indirme % barı, ortada uygulama logolu dikey ses ekolayzeri, canlı dijital saat, Pomodoro sayacı ve navigasyon okları.
-- **Pro Piksel Editörü**: Çok kareli GIF/resim içe aktarma, Undo/Redo, Hayalet Kare (Onion Skin), Boya Kovası, Simetri Fırçası, Çizgi/Daire, 4 yönlü kaydırma ve 3×5 / 5×7 Türkçe font.
-- **Akıllı Güç**: Cep Modu, Flip to Glyph (yüzüstü), Gece Zamanlayıcısı, Canlı Durum kartı + Duraklat/Devam Et ve tam yedekleme/geri yükleme.
+Source code in this repository is licensed under the [MIT License](LICENSE).
+`app/libs/glyph-matrix-sdk-2.0.aar` is provided by Nothing Technology Limited under its respective SDK terms.

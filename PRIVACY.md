@@ -1,28 +1,23 @@
-# OWogGlyph Privacy Policy
+# Privacy Policy
 
-**Last updated:** 2026-12-19
+**Last updated:** 2026-12-20
 
-OWogGlyph is designed to be **100% offline, local-only, and privacy-first**.
+OWogGlyph runs entirely on-device and does not request network access.
 
-## 1. No Data Collection or Network Access
-- OWogGlyph does **not** request the `android.permission.INTERNET` permission.
-- The app does **not** collect, transmit, sell, or share any personal data, analytics, crash logs, advertising identifiers, or usage telemetry.
-- All animations, rules, and preferences are stored strictly inside your device's app-private storage (`owogglyph_store.json`) and only leave your device if you explicitly export/share a `.owogglyph.json` file.
+## Data Collection
+- OWogGlyph does not declare the `android.permission.INTERNET` permission.
+- No personal data, analytics, crash telemetry, or identifiers are collected or transmitted.
+- Animations, rules, and preferences are stored locally in app-private storage (`owogglyph_store.json`). Files leave your device only when you explicitly share or export a `.owogglyph.json` file.
 
-## 2. Optional Permissions Explained
-Every trigger permission below is optional and can be enabled or revoked at any time in Android Settings:
+## Permissions Used
+All trigger permissions are optional and can be revoked at any time in Android Settings:
 
-- **Nothing Glyph Matrix (`com.nothing.ketchum.permission.ENABLE`)**: Required to send monochrome `25×25` LED frames to Nothing's official Glyph Matrix service.
-- **Usage Access (`PACKAGE_USAGE_STATS`)**: Used locally to detect which app is currently open in the foreground so your chosen per-app Glyph animation can be displayed.
-- **Notification Listener (`BIND_NOTIFICATION_LISTENER_SERVICE`)**: Used locally to detect:
-  1. Which package posted a notification (to flash your chosen alert animation for 3–15 seconds).
-  2. Standard Android progress bars (for the live download `%` animation).
-  3. Active media sessions via `MediaSessionManager` (to show the active audio app's logo in the equalizer).
-  4. Turn direction keywords from ongoing navigation notifications (Google Maps, Waze, Yandex, OsmAnd, HERE).
-  Personal chat/message bodies are never stored or transmitted.
-- **Accessibility Service (`BIND_ACCESSIBILITY_SERVICE`)**: Configured strictly with `canRetrieveWindowContent="false"` and `typeViewTextChanged` only. It records a timestamp to animate the `…` typing bubble and **never** reads, inspects, or stores typed text or passwords.
-- **Audio Visualizer (`RECORD_AUDIO`)**: Required by Android's `android.media.audiofx.Visualizer(0)` API to read global digital audio output energy for live equalizer bars. OWogGlyph never records room microphone audio and immediately releases the visualizer when playback pauses. Users who prefer not to grant this permission can select **No-Permission Rhythm** mode.
-- **Boot Completed (`RECEIVE_BOOT_COMPLETED`) & Foreground Service**: Used solely to keep or resume your enabled Live Mode automatically after a device reboot.
+- **Nothing Glyph Matrix (`com.nothing.ketchum.permission.ENABLE`)**: Required to send monochrome 25×25 LED frames to Nothing's Glyph Matrix service.
+- **Usage Access (`PACKAGE_USAGE_STATS`)**: Reads foreground app transitions locally to match per-app rules.
+- **Notification Listener (`BIND_NOTIFICATION_LISTENER_SERVICE`)**: Reads notification package names, Android progress extras (for downloads), active media session package names (via `MediaSessionManager`), and turn keywords from ongoing navigation notifications (Google Maps, Waze, Yandex, OsmAnd, HERE). Message content is never stored or shared.
+- **Accessibility Service (`BIND_ACCESSIBILITY_SERVICE`)**: Declared with `canRetrieveWindowContent="false"` and listens only to `typeViewTextChanged` to record a typing timestamp. It cannot inspect window hierarchy or read typed text and passwords.
+- **Microphone (`RECORD_AUDIO`)**: Required by Android's `android.media.audiofx.Visualizer(0)` API to sample digital audio output levels for live equalizer bars. It does not record room audio and releases the visualizer when playback stops. Rhythm mode works without this permission.
+- **Foreground Service & Boot Completed**: Keeps Live Mode active when enabled and optionally restarts it after a device reboot.
 
-## 3. Contact
-For questions or privacy inquiries regarding OWogGlyph, please open an issue on the project's GitHub repository.
+## Contact
+For privacy questions, open an issue in the GitHub repository.

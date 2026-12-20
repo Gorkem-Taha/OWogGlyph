@@ -5,8 +5,8 @@ import android.view.accessibility.AccessibilityEvent
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Privacy-first optional rootless AccessibilityService for detecting active keyboard typing.
- * - `canRetrieveWindowContent="false"`: NEVER reads or stores any typed text or passwords.
+ * Optional AccessibilityService for detecting active keyboard typing without root.
+ * - `canRetrieveWindowContent="false"`: never reads or stores typed text or passwords.
  * - Only records a monotonic timestamp whenever a typing event occurs.
  */
 class OwogTypingAccessibilityService : AccessibilityService() {

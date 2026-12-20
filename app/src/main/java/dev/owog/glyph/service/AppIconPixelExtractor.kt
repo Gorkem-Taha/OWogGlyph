@@ -22,7 +22,7 @@ object AppIconPixelExtractor {
 
     /**
      * Returns an 11x11 (121-element, 0..255) pixel map for [packageName], or null if
-     * the app has a built-in handcrafted logo or its icon cannot be cleanly simplified.
+     * the app has a built-in logo or its icon cannot be cleanly simplified.
      */
     fun getCenterIcon(context: Context, packageName: String?): IntArray? {
         if (packageName.isNullOrBlank()) return null
