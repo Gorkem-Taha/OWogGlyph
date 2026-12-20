@@ -6,6 +6,14 @@ Native Android app and Glyph Toy for controlling the circular 25×25 Glyph Matri
 
 OWogGlyph combines a frame-by-frame pixel editor, a GIF/image converter, and a priority-based rule engine that updates the back LEDs based on device state, active apps, notifications, audio playback, charging, downloads, timers, and navigation.
 
+## Matrix Previews
+
+Rendered directly from OWogGlyph's 25×25 frame engine:
+
+| Audio Equalizer + App Logo | Live Charging % | Typing (`…`) | Clock, Pomodoro & Navigation |
+| :---: | :---: | :---: | :---: |
+| ![YouTube Audio Equalizer](docs/assets/audio-youtube.gif) | ![Live Charging Percentage](docs/assets/live-charging.gif) | ![Typing Bubble](docs/assets/typing-bubble.gif) | ![Live Clock, Pomodoro and Navigation](docs/assets/dynamic-modes.gif) |
+
 ## Compatibility
 
 - **Primary target**: Nothing Phone (3) (`Glyph.DEVICE_23112`, 25×25 circular matrix, 0–4095 brightness)
