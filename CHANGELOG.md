@@ -1,5 +1,25 @@
 # Changelog
 
+## [2.1.0] - 2026-12-22
+
+### Added
+- Android 16 (`compileSdk = 36`, `targetSdk = 36`) compatibility and Google Play `.aab` bundle builds (`bundleRelease`) in Gradle and GitHub Actions CI.
+- Adaptive launcher icon (`mipmap-anydpi` with safe-zone foreground and Material You monochrome layer) and a dedicated transparent monochrome status bar notification icon (`ic_stat_owog`).
+- Preview / Studio Mode banner and simulator-safe render loop for devices without Nothing Glyph Matrix hardware.
+- Prominent in-app permission disclosure dialogs before Usage Access, Notification Listener, and Audio Visualizer requests, plus an About & Privacy section.
+- Android 12+ `data_extraction_rules.xml` and `backup_rules.xml`, plus proper `<plurals>` resources for EN/TR.
+
+### Changed & Fixed
+- Removed `OwogTypingAccessibilityService` (`BIND_ACCESSIBILITY_SERVICE`) for Google Play policy compliance while preserving the Chat Bubble (`…`) preset animation and full `.owogglyph.json` backward compatibility.
+- Fixed Pocket Mode vs. Flip-to-Glyph conflict: resting the phone face-down on a desk no longer triggers Pocket Mode suppression.
+- Fixed international `Locale` digit formatting bug in Live Digital Clock and Night Schedule (`Locale.US`).
+- Fixed Navigation Parser false positives on non-navigation ongoing Google Maps notifications and ignored `FLAG_GROUP_SUMMARY` alerts.
+- Fixed `AudioSpectrumMonitor` keeping `Visualizer(0)` open during sustained DRM silence; now releases the session cleanly with retry backoff.
+- Unified duplicated render loops across `LiveGlyphMonitorService` and `OwogGlyphToyService` into `GlyphRenderLoopController`, added `anim.loop = false` handling, moved AOD rendering off the main thread, switched system receivers to `RECEIVER_NOT_EXPORTED`, and guarded `startForegroundService`.
+- Cached `PresetAnimations.all()`, moved store writes to a background IO executor, preserved custom rule priorities on toggle/edit, and reset dangling state rules when a custom animation is deleted.
+- Preserved Pixel Editor state across tab switches, synced Play + LED Live playback to hardware, recorded frame duration edits in undo history, capped mini-text length at 40 characters, and moved JSON import/export onto `Dispatchers.IO` with a 5 MB cap.
+- Removed modded third-party app entries from default rules and scoped regional banking defaults to Turkish locale.
+
 ## [2.0.0] - 2026-12-19
 
 ### Added

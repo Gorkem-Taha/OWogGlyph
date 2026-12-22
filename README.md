@@ -18,7 +18,7 @@ Rendered directly from OWogGlyph's 25×25 frame engine:
 
 - **Primary target**: Nothing Phone (3) (`Glyph.DEVICE_23112`, 25×25 circular matrix, 0–4095 brightness)
 - **Runtime downsampling**: Nothing Phone (4a) Pro (`Glyph.DEVICE_25111p`, 13×13)
-- **Android**: 14+ (`minSdk = 34`, `targetSdk = 35`)
+- **Android**: 14+ (`minSdk = 34`, `targetSdk = 36`)
 - **Root**: Not required
 - **Languages**: English and Turkish (`values-tr`)
 
@@ -85,7 +85,7 @@ app/src/main/java/dev/owog/glyph/
 
 ## Building from Source
 
-Requires **JDK 17** and **Android SDK (API 35)**.
+Requires **JDK 17** and **Android SDK (API 36)**.
 
 ```bash
 # Run unit tests, lint, and build debug APK
