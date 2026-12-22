@@ -32,6 +32,8 @@ data class GlyphStoreData(
     val liveMonitorEnabled: Boolean = false,
     val autoStartOnBoot: Boolean = true,
     val onboardingCompleted: Boolean = false,
+    val legalAcceptedVersion: Int = 0,
+    val legalAcceptedAtEpochMs: Long = 0L,
     val glyphPaused: Boolean = false,
     val pocketModeEnabled: Boolean = true,
     val flipToGlyphOnly: Boolean = false,
@@ -45,6 +47,7 @@ data class GlyphStoreData(
 ) {
     companion object {
         const val CURRENT_STORE_SCHEMA = 5
+        const val CURRENT_LEGAL_VERSION = 1
     }
 }
 
@@ -220,6 +223,13 @@ object GlyphRepository {
 
     fun setOnboardingCompleted(completed: Boolean) = update {
         it.copy(onboardingCompleted = completed)
+    }
+
+    fun acceptLegalTerms(timestampMs: Long = System.currentTimeMillis()) = update {
+        it.copy(
+            legalAcceptedVersion = GlyphStoreData.CURRENT_LEGAL_VERSION,
+            legalAcceptedAtEpochMs = timestampMs,
+        )
     }
 
     fun setGlyphPaused(paused: Boolean) = update {

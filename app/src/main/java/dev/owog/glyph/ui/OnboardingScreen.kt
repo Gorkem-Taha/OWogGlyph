@@ -62,6 +62,7 @@ import dev.owog.glyph.core.AudioWaveMode
 import dev.owog.glyph.core.GlyphAnimation
 import dev.owog.glyph.core.PresetAnimations
 import dev.owog.glyph.data.GlyphRepository
+import dev.owog.glyph.data.GlyphStoreData
 import dev.owog.glyph.service.GlyphRuntimeCoordinator
 import dev.owog.glyph.service.LiveGlyphMonitorService
 
@@ -80,6 +81,12 @@ fun OnboardingScreen(
     var step by remember { mutableIntStateOf(0) }
     var permTick by remember { mutableIntStateOf(0) }
     var pendingDisclosure by remember { mutableStateOf<PermissionDisclosureType?>(null) }
+    var legalAccepted by remember(appState.data.legalAcceptedVersion) {
+        mutableStateOf(appState.data.legalAcceptedVersion >= GlyphStoreData.CURRENT_LEGAL_VERSION)
+    }
+    var showPrivacy by remember { mutableStateOf(false) }
+    var showTerms by remember { mutableStateOf(false) }
+    var showLicenses by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -155,8 +162,24 @@ fun OnboardingScreen(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                 )
-                TextButton(onClick = onFinished) {
-                    Text(stringResource(R.string.onboarding_skip), color = NothingColors.TextMuted)
+                TextButton(
+                    onClick = {
+                        if (legalAccepted) {
+                            GlyphRepository.acceptLegalTerms()
+                            onFinished()
+                        } else {
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.legal_consent_required_hint),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    },
+                ) {
+                    Text(
+                        stringResource(R.string.onboarding_skip),
+                        color = if (legalAccepted) NothingColors.TextMuted else NothingColors.Border,
+                    )
                 }
             }
 
@@ -215,6 +238,22 @@ fun OnboardingScreen(
                         BadgeCard(stringResource(R.string.onboarding_badge_rootless))
                         BadgeCard(stringResource(R.string.onboarding_badge_privacy))
                         BadgeCard(stringResource(R.string.onboarding_badge_share))
+                        Spacer(Modifier.height(2.dp))
+                        LegalConsentCard(
+                            checked = legalAccepted,
+                            onCheckedChange = { legalAccepted = it },
+                            onOpenPrivacy = { showPrivacy = true },
+                            onOpenTerms = { showTerms = true },
+                            onOpenLicenses = { showLicenses = true },
+                        )
+                        if (!legalAccepted) {
+                            Text(
+                                text = stringResource(R.string.legal_consent_required_hint),
+                                color = NothingColors.Red,
+                                fontSize = 11.sp,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
                     }
 
                     1 -> {
@@ -444,8 +483,12 @@ fun OnboardingScreen(
                     }
                     Button(
                         onClick = {
+                            if (step == 0) {
+                                GlyphRepository.acceptLegalTerms()
+                            }
                             if (step < TOTAL_STEPS - 1) step++ else onFinished()
                         },
+                        enabled = step > 0 || legalAccepted,
                         modifier = Modifier.weight(1.4f),
                         colors = ButtonDefaults.buttonColors(containerColor = NothingColors.Red),
                         shape = RoundedCornerShape(12.dp),
@@ -481,6 +524,28 @@ fun OnboardingScreen(
                 }
             },
         )
+    }
+
+    if (showPrivacy) {
+        PrivacyPolicyDialog(
+            onDismiss = { showPrivacy = false },
+            onOpenWeb = {
+                showPrivacy = false
+                openExternalUrl(context, PRIVACY_POLICY_URL)
+            },
+        )
+    }
+    if (showTerms) {
+        TermsOfUseDialog(
+            onDismiss = { showTerms = false },
+            onOpenWeb = {
+                showTerms = false
+                openExternalUrl(context, TERMS_OF_USE_URL)
+            },
+        )
+    }
+    if (showLicenses) {
+        OpenSourceLicensesDialog(onDismiss = { showLicenses = false })
     }
 }
 

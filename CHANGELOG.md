@@ -3,7 +3,8 @@
 ## [2.1.0] - 2026-12-22
 
 ### Added
-- Android 16 (`compileSdk = 36`, `targetSdk = 36`) compatibility and Google Play `.aab` bundle builds (`bundleRelease`) in Gradle and GitHub Actions CI.
+- Android 16 (`compileSdk = 36`, `targetSdk = 36`) compatibility, dedicated `play` (`.aab`) and `github` (`.apk` + `SHA256SUMS.txt`) distribution flavors with channel-aware update links, and optional CI keystore signing.
+- Mandatory first-run Privacy Policy & Terms of Use acceptance in Onboarding (plus one-time consent gate for upgraded installs), `TERMS.md`, offline Terms of Use and Open-Source Licenses dialogs, external full-backup confirmation prompt, R8 release log stripping, and full JSON rule/string sanitization.
 - Adaptive launcher icon (`mipmap-anydpi` with safe-zone foreground and Material You monochrome layer) and a dedicated transparent monochrome status bar notification icon (`ic_stat_owog`).
 - Preview / Studio Mode banner and simulator-safe render loop for devices without Nothing Glyph Matrix hardware.
 - Prominent in-app permission disclosure dialogs before Usage Access, Notification Listener, and Audio Visualizer requests, an offline in-app Privacy Policy viewer, and a live Battery Optimization status indicator.

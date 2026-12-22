@@ -23,10 +23,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -139,6 +144,226 @@ fun PrivacyPolicyDialog(
 }
 
 @Composable
+fun TermsOfUseDialog(
+    onDismiss: () -> Unit,
+    onOpenWeb: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = NothingColors.Surface,
+        title = {
+            Text(
+                text = stringResource(R.string.terms_dialog_title),
+                color = NothingColors.TextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    text = stringResource(R.string.terms_dialog_body),
+                    color = NothingColors.TextMuted,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(containerColor = NothingColors.Red),
+            ) {
+                Text(stringResource(R.string.action_close), color = Color.White)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onOpenWeb) {
+                Text(stringResource(R.string.terms_open_web), color = NothingColors.TextPrimary)
+            }
+        },
+    )
+}
+
+@Composable
+fun OpenSourceLicensesDialog(
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = NothingColors.Surface,
+        title = {
+            Text(
+                text = stringResource(R.string.licenses_dialog_title),
+                color = NothingColors.TextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    text = stringResource(R.string.licenses_dialog_body),
+                    color = NothingColors.TextMuted,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(containerColor = NothingColors.Red),
+            ) {
+                Text(stringResource(R.string.action_close), color = Color.White)
+            }
+        },
+    )
+}
+
+@Composable
+fun LegalConsentCard(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    onOpenPrivacy: () -> Unit,
+    onOpenTerms: () -> Unit,
+    onOpenLicenses: () -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = nothingCardColors(elevated = true),
+        border = NothingCardBorder,
+        shape = RoundedCornerShape(12.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onCheckedChange(!checked) },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(
+                    checked = checked,
+                    onCheckedChange = onCheckedChange,
+                    colors = CheckboxDefaults.colors(
+                        checkedColor = NothingColors.Red,
+                        checkmarkColor = Color.White,
+                        uncheckedColor = NothingColors.TextMuted,
+                    ),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.legal_consent_checkbox),
+                    color = NothingColors.TextPrimary,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onOpenPrivacy,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                ) {
+                    Text(stringResource(R.string.about_privacy_btn), fontSize = 10.sp, color = NothingColors.TextPrimary)
+                }
+                OutlinedButton(
+                    onClick = onOpenTerms,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                ) {
+                    Text(stringResource(R.string.about_terms_btn), fontSize = 10.sp, color = NothingColors.TextPrimary)
+                }
+                OutlinedButton(
+                    onClick = onOpenLicenses,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                ) {
+                    Text(stringResource(R.string.about_licenses_btn), fontSize = 10.sp, color = NothingColors.TextPrimary)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun LegalConsentGateDialog(
+    onAccepted: () -> Unit,
+) {
+    val context = LocalContext.current
+    var checked by remember { mutableStateOf(false) }
+    var showPrivacy by remember { mutableStateOf(false) }
+    var showTerms by remember { mutableStateOf(false) }
+    var showLicenses by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = {},
+        containerColor = NothingColors.Surface,
+        title = {
+            Text(
+                text = stringResource(R.string.legal_gate_title),
+                color = NothingColors.TextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = stringResource(R.string.legal_gate_body),
+                    color = NothingColors.TextMuted,
+                    fontSize = 12.sp,
+                )
+                LegalConsentCard(
+                    checked = checked,
+                    onCheckedChange = { checked = it },
+                    onOpenPrivacy = { showPrivacy = true },
+                    onOpenTerms = { showTerms = true },
+                    onOpenLicenses = { showLicenses = true },
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onAccepted,
+                enabled = checked,
+                colors = ButtonDefaults.buttonColors(containerColor = NothingColors.Red),
+            ) {
+                Text(stringResource(R.string.legal_gate_accept), color = Color.White)
+            }
+        },
+    )
+
+    if (showPrivacy) {
+        PrivacyPolicyDialog(
+            onDismiss = { showPrivacy = false },
+            onOpenWeb = {
+                showPrivacy = false
+                openExternalUrl(context, PRIVACY_POLICY_URL)
+            },
+        )
+    }
+    if (showTerms) {
+        TermsOfUseDialog(
+            onDismiss = { showTerms = false },
+            onOpenWeb = {
+                showTerms = false
+                openExternalUrl(context, TERMS_OF_USE_URL)
+            },
+        )
+    }
+    if (showLicenses) {
+        OpenSourceLicensesDialog(onDismiss = { showLicenses = false })
+    }
+}
+
+@Composable
 fun AnimationPickerDialog(
     title: String,
     animations: List<GlyphAnimation>,
@@ -213,6 +438,8 @@ suspend fun shareJsonFileAsync(context: Context, fileName: String, content: Stri
     val uriResult = withContext(Dispatchers.IO) {
         runCatching {
             val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+            // Remove previous temporary export/backup files so stale backups do not accumulate in cache
+            dir.listFiles()?.forEach { old -> runCatching { old.delete() } }
             val file = File(dir, fileName)
             file.writeText(content)
             FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)

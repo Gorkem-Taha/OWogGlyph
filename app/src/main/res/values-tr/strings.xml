@@ -59,14 +59,33 @@
     <string name="disclosure_continue">Devam Et</string>
 
     <!-- About & Privacy card -->
-    <string name="about_card_title">Hakkında &amp; Gizlilik</string>
+    <string name="about_card_title">Hakkında, Yasal &amp; Güncelleme</string>
     <string name="about_unofficial_note" formatted="false">Nothing Phone (3) için bağımsız, resmi olmayan stüdyo. %100 çevrimdışı çalışır ve veri toplamaz.</string>
-    <string name="about_version_label">Sürüm %1$s</string>
+    <string name="about_version_label">v%1$s • %2$s</string>
+    <string name="about_channel_play">Play Store</string>
+    <string name="about_channel_github">GitHub</string>
+    <string name="about_check_updates_play">Güncelleme Kontrolü (Play Store)</string>
+    <string name="about_check_updates_github">Güncelleme Kontrolü (GitHub Releases)</string>
     <string name="about_privacy_btn">Gizlilik Politikası</string>
+    <string name="about_terms_btn">Kullanım Koşulları</string>
+    <string name="about_licenses_btn">Lisanslar</string>
     <string name="about_source_btn">GitHub</string>
     <string name="privacy_dialog_title">Gizlilik Politikası (Çevrimdışı)</string>
     <string name="privacy_dialog_body" formatted="false">OWogGlyph internet izni (INTERNET) istemez ve %100 cihaz üzerinde çevrimdışı çalışır.\n\n• Sıfır Veri Toplama: Analitik, reklam, hesap veya telemetri yoktur. Animasyon ve kurallar yalnızca sen .owogglyph.json dışa aktardığında cihazdan çıkar.\n• Kullanım Erişimi (isteğe bağlı): Uygulama bazlı LED kuralları için açık uygulamanın paket adını bellekte okur.\n• Bildirim Erişimi (isteğe bağlı): Paket adı, indirme %, aktif medya uygulaması ve navigasyon yön anahtar kelimelerini okur. Mesaj içeriği kaydedilmez.\n• Ses Senkronu (isteğe bağlı): Dijital çıkışa Visualizer(0) bağlar; ortam sesi kaydetmez, ses durunca/DRM sessizliğinde kapanır.\n\nİletişim: gorkemtaha1000@gmail.com</string>
     <string name="privacy_open_web">Tam Metni Aç</string>
+    <string name="terms_dialog_title">Kullanım Koşulları &amp; Feragatname</string>
+    <string name="terms_dialog_body">1. Bağımsız Yazılım: OWogGlyph bağımsız ve açık kaynaklı bir yardımcı uygulamadır; Nothing Technology Limited veya herhangi bir üçüncü parti markayla resmi bağı yoktur.\n\n2. Donanım &amp; Güvenlik: Yalnızca Nothing\'in resmi rootsuz Glyph Matrix SDK\'sını kullanır. Sürekli LED animasyonları ek pil tüketir. Araç kullanırken arka LED\'lerin dikkatinizi dağıtmasına izin vermeyin; ışığa duyarlıysanız parlaklığı düşürün.\n\n3. Çevrimdışı &amp; Kullanıcı İçeriği: Çevrimdışı çalışır; içe aktardığınız veya paylaştığınız özel animasyonlardan siz sorumlusunuz.\n\n4. Garanti Feragati: Uygulama MIT Lisansı kapsamında \"OLDUĞU GİBİ\" ve herhangi bir garanti olmaksızın sunulur.\n\nİletişim: gorkemtaha1000@gmail.com</string>
+    <string name="terms_open_web">Tam Koşulları Aç</string>
+    <string name="licenses_dialog_title">Açık Kaynak Lisansları &amp; Bildirimler</string>
+    <string name="licenses_dialog_body">• OWogGlyph — MIT Lisansı\nTelif Hakkı © 2026 Görkem Taha Çanakcı.\n\n• Nothing Glyph Matrix SDK (glyph-matrix-sdk-2.0.aar)\nNothing Technology Limited tarafından kendi SDK koşullarıyla sağlanır.\n\n• Jetpack Compose, AndroidX Core/Lifecycle/Activity — Apache License 2.0\nCopyright © The Android Open Source Project.\n\n• Kotlin, kotlinx.serialization, kotlinx.coroutines — Apache License 2.0\nCopyright © JetBrains s.r.o.\n\nTüm üçüncü parti markalar ilgili sahiplerine aittir.</string>
+    <string name="legal_consent_checkbox">Gizlilik Politikası ve Kullanım Koşulları\'nı okudum, kabul ediyorum (bağımsız uygulama, MIT Lisansı).</string>
+    <string name="legal_consent_required_hint">Devam etmek için yukarıdaki Gizlilik Politikası ve Kullanım Koşulları onayını işaretleyin.</string>
+    <string name="legal_gate_title">Gizlilik Politikası &amp; Kullanım Koşulları</string>
+    <string name="legal_gate_body">Devam etmeden önce lütfen OWogGlyph\'in çevrimdışı Gizlilik Politikası ve Kullanım Koşulları\'nı inceleyip onaylayın.</string>
+    <string name="legal_gate_accept">Kabul Et ve Devam Et</string>
+    <string name="external_backup_confirm_title">Tam Yedek Geri Yüklensin mi?</string>
+    <string name="external_backup_confirm_body">Bu dış yedek dosyası mevcut ayarlarını, kurallarını ve özel animasyonlarını değiştirecek. Devam edilsin mi?</string>
+    <string name="external_backup_confirm_btn">Geri Yükle</string>
 
     <!-- Polish UI additions -->
     <string name="gallery_search_placeholder">Animasyon ara…</string>

@@ -926,4 +926,42 @@ class OWogGlyphCoreTest {
         assertTrue(GlyphCodec.decodeImport(hugeJson).isFailure)
         assertTrue(GlyphCodec.decodeFullBackup(hugeJson).isFailure)
     }
+
+    @Test
+    fun backupCodecSanitizesRuleBoundsStringsAndLegalConsentDefaults() {
+        val fresh = GlyphStoreData()
+        assertEquals(0, fresh.legalAcceptedVersion)
+
+        val manyRules = (1..250).map { i ->
+            GlyphRule(
+                id = "r_${i}_${"x".repeat(120)}",
+                trigger = GlyphTrigger.APP_FOREGROUND,
+                targetPackage = "com.example.${"p".repeat(200)}",
+                targetAppLabel = "Label_${"L".repeat(150)}",
+                animationId = PresetAnimations.ID_AWAKE_EYES,
+                priority = 9999,
+            )
+        }
+        val oversizedAnim = GlyphAnimation(
+            id = "a_${"z".repeat(120)}",
+            name = "N".repeat(200),
+            description = "D".repeat(500),
+            frames = listOf(GlyphFrame(MatrixGeometry.emptyPixels(), 180)),
+            builtIn = false,
+        )
+        val raw = GlyphCodec.encodeFullBackup(
+            GlyphFullBackup(
+                customAnimations = listOf(oversizedAnim),
+                rules = manyRules,
+            ),
+        )
+        val decoded = GlyphCodec.decodeFullBackup(raw).getOrThrow()
+        assertEquals(GlyphCodec.MAX_IMPORT_RULES, decoded.rules.size)
+        assertEquals(200, decoded.rules.first().priority)
+        assertTrue(decoded.rules.first().id.length <= 80)
+        assertTrue((decoded.rules.first().targetPackage?.length ?: 0) <= 150)
+        assertTrue((decoded.rules.first().targetAppLabel?.length ?: 0) <= 80)
+        assertTrue(decoded.customAnimations.first().name.length <= 80)
+        assertTrue(decoded.customAnimations.first().description.length <= 240)
+    }
 }

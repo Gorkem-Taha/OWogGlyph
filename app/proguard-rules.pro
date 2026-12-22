@@ -25,3 +25,10 @@
 
 # Android services & broadcast receivers
 -keep class dev.owog.glyph.service.** { *; }
+
+# Strip verbose/debug/info logs from release builds to prevent device logcat noise or state leakage
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}

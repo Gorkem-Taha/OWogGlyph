@@ -97,6 +97,8 @@ internal fun StatesScreen(
     var permRefreshTick by remember { mutableIntStateOf(0) }
     var pendingDisclosure by remember { mutableStateOf<PermissionDisclosureType?>(null) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
+    var showTermsDialog by remember { mutableStateOf(false) }
+    var showLicensesDialog by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -1068,12 +1070,17 @@ internal fun StatesScreen(
             }
         }
 
-        // About & Privacy card
+        // About, Legal & Updates card
         item {
             val versionName = remember {
                 runCatching {
                     context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
                 }.getOrDefault("")
+            }
+            val channelLabel = if (isPlayStoreDistribution()) {
+                stringResource(R.string.about_channel_play)
+            } else {
+                stringResource(R.string.about_channel_github)
             }
             Card(
                 colors = nothingCardColors(),
@@ -1094,7 +1101,7 @@ internal fun StatesScreen(
                         )
                         if (versionName.isNotBlank()) {
                             Text(
-                                stringResource(R.string.about_version_label, versionName),
+                                stringResource(R.string.about_version_label, versionName, channelLabel),
                                 color = NothingColors.TextMuted,
                                 fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace,
@@ -1106,12 +1113,42 @@ internal fun StatesScreen(
                         color = NothingColors.TextMuted,
                         fontSize = 11.sp,
                     )
+                    Button(
+                        onClick = { openUpdateChannelPage(context) },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = NothingColors.SurfaceAlt),
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text(
+                            text = if (isPlayStoreDistribution()) {
+                                stringResource(R.string.about_check_updates_play)
+                            } else {
+                                stringResource(R.string.about_check_updates_github)
+                            },
+                            fontSize = 12.sp,
+                            color = NothingColors.TextPrimary,
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = { showPrivacyDialog = true },
                             modifier = Modifier.weight(1f),
                         ) {
                             Text(stringResource(R.string.about_privacy_btn), fontSize = 11.sp, color = NothingColors.TextPrimary)
+                        }
+                        OutlinedButton(
+                            onClick = { showTermsDialog = true },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(stringResource(R.string.about_terms_btn), fontSize = 11.sp, color = NothingColors.TextPrimary)
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { showLicensesDialog = true },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(stringResource(R.string.about_licenses_btn), fontSize = 11.sp, color = NothingColors.TextPrimary)
                         }
                         OutlinedButton(
                             onClick = { openExternalUrl(context, GITHUB_REPO_URL) },
@@ -1163,5 +1200,17 @@ internal fun StatesScreen(
                 openExternalUrl(context, PRIVACY_POLICY_URL)
             },
         )
+    }
+    if (showTermsDialog) {
+        TermsOfUseDialog(
+            onDismiss = { showTermsDialog = false },
+            onOpenWeb = {
+                showTermsDialog = false
+                openExternalUrl(context, TERMS_OF_USE_URL)
+            },
+        )
+    }
+    if (showLicensesDialog) {
+        OpenSourceLicensesDialog(onDismiss = { showLicensesDialog = false })
     }
 }

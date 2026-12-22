@@ -14,6 +14,7 @@ import androidx.lifecycle.lifecycleScope
 import dev.owog.glyph.core.GlyphCodec
 import dev.owog.glyph.data.GlyphRepository
 import dev.owog.glyph.service.GlyphHardwareBridge
+import dev.owog.glyph.service.GlyphRuntimeCoordinator
 import dev.owog.glyph.ui.NothingColors
 import dev.owog.glyph.ui.OwogGlyphApp
 import dev.owog.glyph.ui.readBoundedUtf8Text
@@ -75,17 +76,14 @@ class MainActivity : ComponentActivity() {
                         Toast.LENGTH_LONG,
                     ).show()
                 } else {
-                    val backupImport = GlyphRepository.importFullBackupJson(raw)
-                    backupImport.onSuccess { (anims, rules) ->
+                    val backupCheck = GlyphCodec.decodeFullBackup(raw)
+                    if (backupCheck.isSuccess) {
+                        // Never silently overwrite all user settings from an external intent; ask confirmation in-app
+                        GlyphRuntimeCoordinator.offerExternalBackup(raw)
+                    } else {
                         Toast.makeText(
                             this@MainActivity,
-                            getString(R.string.backup_restored_toast, anims, rules),
-                            Toast.LENGTH_LONG,
-                        ).show()
-                    }.onFailure { err ->
-                        Toast.makeText(
-                            this@MainActivity,
-                            getString(R.string.gallery_import_invalid_toast, err.message.orEmpty()),
+                            getString(R.string.gallery_import_invalid_toast, backupCheck.exceptionOrNull()?.message.orEmpty()),
                             Toast.LENGTH_LONG,
                         ).show()
                     }

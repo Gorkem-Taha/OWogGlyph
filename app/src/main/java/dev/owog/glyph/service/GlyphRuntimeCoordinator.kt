@@ -50,8 +50,19 @@ object GlyphRuntimeCoordinator {
     private val _hardwareSupported = MutableStateFlow(true)
     val hardwareSupported: StateFlow<Boolean> = _hardwareSupported.asStateFlow()
 
+    private val _pendingExternalBackupJson = MutableStateFlow<String?>(null)
+    val pendingExternalBackupJson: StateFlow<String?> = _pendingExternalBackupJson.asStateFlow()
+
     fun setHardwareSupported(supported: Boolean) {
         _hardwareSupported.value = supported
+    }
+
+    fun offerExternalBackup(rawJson: String) {
+        _pendingExternalBackupJson.value = rawJson
+    }
+
+    fun clearPendingExternalBackup() {
+        _pendingExternalBackupJson.value = null
     }
 
     fun setLiveServiceRunning(running: Boolean) {

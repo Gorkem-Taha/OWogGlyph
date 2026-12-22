@@ -1,5 +1,6 @@
 package dev.owog.glyph.ui
 
+import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -36,6 +37,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.owog.glyph.R
 import dev.owog.glyph.core.GlyphAnimation
 import dev.owog.glyph.data.GlyphRepository
+import dev.owog.glyph.data.GlyphStoreData
+import dev.owog.glyph.service.GlyphRuntimeCoordinator
 
 private enum class MainTab(@StringRes val labelRes: Int) {
     STATES(R.string.tab_states),
@@ -54,6 +57,7 @@ fun OwogGlyphApp(
     val defaultEditorName = stringResource(R.string.editor_default_name)
     var forceShowOnboarding by rememberSaveable { mutableStateOf(false) }
     var pendingEditAnimation by remember { mutableStateOf<GlyphAnimation?>(null) }
+    val pendingExternalBackup by GlyphRuntimeCoordinator.pendingExternalBackupJson.collectAsState()
 
     if (!appState.data.onboardingCompleted || forceShowOnboarding) {
         OnboardingScreen(
@@ -130,6 +134,47 @@ fun OwogGlyphApp(
                 )
             }
         }
+    }
+
+    if (appState.data.legalAcceptedVersion < GlyphStoreData.CURRENT_LEGAL_VERSION) {
+        LegalConsentGateDialog(
+            onAccepted = { GlyphRepository.acceptLegalTerms() },
+        )
+    }
+
+    pendingExternalBackup?.let { rawBackup ->
+        AlertDialog(
+            onDismissRequest = { GlyphRuntimeCoordinator.clearPendingExternalBackup() },
+            containerColor = NothingColors.Surface,
+            title = { Text(stringResource(R.string.external_backup_confirm_title), color = NothingColors.TextPrimary) },
+            text = { Text(stringResource(R.string.external_backup_confirm_body), color = NothingColors.TextMuted, fontSize = 13.sp) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        GlyphRuntimeCoordinator.clearPendingExternalBackup()
+                        GlyphRepository.importFullBackupJson(rawBackup).onSuccess { (anims, rules) ->
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.backup_restored_toast, anims, rules),
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }.onFailure { err ->
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.backup_invalid_toast, err.message.orEmpty()),
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = NothingColors.Red),
+                ) { Text(stringResource(R.string.external_backup_confirm_btn), color = Color.White) }
+            },
+            dismissButton = {
+                TextButton(onClick = { GlyphRuntimeCoordinator.clearPendingExternalBackup() }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
     }
 
     pendingEditAnimation?.let { anim ->

@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import dev.owog.glyph.BuildConfig
 import dev.owog.glyph.R
 import dev.owog.glyph.core.GlyphAnimation
 import dev.owog.glyph.core.GlyphTrigger
@@ -25,7 +26,23 @@ import dev.owog.glyph.core.PresetAnimations
 import java.io.ByteArrayOutputStream
 
 const val PRIVACY_POLICY_URL = "https://github.com/Gorkem-Taha/OWogGlyph/blob/main/PRIVACY.md"
+const val TERMS_OF_USE_URL = "https://github.com/Gorkem-Taha/OWogGlyph/blob/main/TERMS.md"
 const val GITHUB_REPO_URL = "https://github.com/Gorkem-Taha/OWogGlyph"
+const val GITHUB_RELEASES_URL = "https://github.com/Gorkem-Taha/OWogGlyph/releases/latest"
+
+fun isPlayStoreDistribution(): Boolean = BuildConfig.DISTRIBUTION_CHANNEL == "play"
+
+fun openUpdateChannelPage(context: Context) {
+    if (isPlayStoreDistribution()) {
+        val marketIntent = Intent(Intent.ACTION_VIEW, "market://details?id=${context.packageName}".toUri())
+        val openedMarket = runCatching { context.startActivity(marketIntent); true }.getOrDefault(false)
+        if (!openedMarket) {
+            openExternalUrl(context, "https://play.google.com/store/apps/details?id=${context.packageName}")
+        }
+    } else {
+        openExternalUrl(context, GITHUB_RELEASES_URL)
+    }
+}
 
 enum class PermissionDisclosureType(
     @StringRes val titleRes: Int,

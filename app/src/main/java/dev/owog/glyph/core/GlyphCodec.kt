@@ -49,6 +49,7 @@ object GlyphCodec {
     const val MAX_IMPORT_CHARS = 5 * 1024 * 1024
     const val MAX_IMPORT_ANIMATIONS = 100
     const val MAX_ANIMATION_FRAMES = 120
+    const val MAX_IMPORT_RULES = 200
 
     val json = Json {
         prettyPrint = true
@@ -95,11 +96,7 @@ object GlyphCodec {
         }
 
         parsed.take(MAX_IMPORT_ANIMATIONS).map { anim ->
-            anim.copy(
-                id = anim.id.trim().ifEmpty { "imported_${System.nanoTime()}" },
-                frames = anim.frames.take(MAX_ANIMATION_FRAMES),
-                builtIn = false,
-            ).normalized()
+            sanitizeImportedAnimation(anim, fallbackPrefix = "imported")
         }
     }
 
@@ -127,12 +124,29 @@ object GlyphCodec {
             masterBrightnessPercent = backup.masterBrightnessPercent.coerceIn(10, 100),
             notificationDurationSec = backup.notificationDurationSec.coerceIn(3, 15),
             customAnimations = backup.customAnimations.take(MAX_IMPORT_ANIMATIONS).map { anim ->
-                anim.copy(
-                    id = anim.id.trim().ifEmpty { "restored_${System.nanoTime()}" },
-                    frames = anim.frames.take(MAX_ANIMATION_FRAMES),
-                    builtIn = false,
-                ).normalized()
+                sanitizeImportedAnimation(anim, fallbackPrefix = "restored")
+            },
+            rules = backup.rules.take(MAX_IMPORT_RULES).map { rule ->
+                rule.copy(
+                    id = rule.id.trim().take(80).ifEmpty { "rule_${System.nanoTime()}" },
+                    targetPackage = rule.targetPackage?.trim()?.take(150)?.ifEmpty { null },
+                    targetAppLabel = rule.targetAppLabel?.trim()?.take(80)?.ifEmpty { null },
+                    animationId = rule.animationId.trim().take(80),
+                    priority = rule.priority.coerceIn(1, 200),
+                )
             },
         )
+    }
+
+    private fun sanitizeImportedAnimation(anim: GlyphAnimation, fallbackPrefix: String): GlyphAnimation {
+        return anim.copy(
+            id = anim.id.trim().take(80).ifEmpty { "${fallbackPrefix}_${System.nanoTime()}" },
+            name = anim.name.trim().take(80).ifEmpty { "Untitled" },
+            description = anim.description.trim().take(240),
+            author = anim.author.trim().take(60),
+            category = anim.category.trim().take(40).ifEmpty { "Custom" },
+            frames = anim.frames.take(MAX_ANIMATION_FRAMES),
+            builtIn = false,
+        ).normalized()
     }
 }

@@ -2,6 +2,7 @@ package dev.owog.glyph.service
 
 import android.content.Context
 import android.util.Log
+import dev.owog.glyph.BuildConfig
 import dev.owog.glyph.core.AudioGlyphRenderer
 import dev.owog.glyph.core.AudioWaveMode
 import dev.owog.glyph.core.DeviceState
@@ -151,10 +152,10 @@ internal class GlyphRenderLoopController(
                     ledClearedForSuppression = false
 
                     val (matchedTrigger, anim) = resolveTarget(cachedState)
-                    if (anim?.id != lastAnimId) {
+                    if (BuildConfig.DEBUG && anim?.id != lastAnimId) {
                         Log.i(
                             "OWogState",
-                            "$logPrefix anim -> ${anim?.id} (charging=${cachedState.charging}, bat=${cachedState.batteryPercent}%, screen=${cachedState.screenOn}, music=${cachedState.musicPlaying}, fg=${cachedState.foregroundPackage})",
+                            "$logPrefix anim -> ${anim?.id} (charging=${cachedState.charging}, bat=${cachedState.batteryPercent}%, screen=${cachedState.screenOn}, music=${cachedState.musicPlaying})",
                         )
                     }
 

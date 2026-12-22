@@ -59,14 +59,33 @@
     <string name="disclosure_continue">Continue</string>
 
     <!-- About & Privacy card -->
-    <string name="about_card_title">About &amp; Privacy</string>
+    <string name="about_card_title">About, Legal &amp; Updates</string>
     <string name="about_unofficial_note" formatted="false">Independent, unofficial studio for Nothing Phone (3). Runs 100% offline with zero data collection.</string>
-    <string name="about_version_label">Version %1$s</string>
+    <string name="about_version_label">v%1$s • %2$s</string>
+    <string name="about_channel_play">Play Store</string>
+    <string name="about_channel_github">GitHub</string>
+    <string name="about_check_updates_play">Check Updates (Play Store)</string>
+    <string name="about_check_updates_github">Check Updates (GitHub Releases)</string>
     <string name="about_privacy_btn">Privacy Policy</string>
+    <string name="about_terms_btn">Terms of Use</string>
+    <string name="about_licenses_btn">Licenses</string>
     <string name="about_source_btn">GitHub</string>
     <string name="privacy_dialog_title">Privacy Policy (On-Device)</string>
     <string name="privacy_dialog_body" formatted="false">OWogGlyph does not declare the INTERNET permission and runs 100% offline.\n\n• Zero Data Collection: No analytics, telemetry, ads, or accounts. Animations and rules stay in app-private storage unless you export a .owogglyph.json file.\n• Usage Access (optional): Reads active app package name in memory for per-app LED rules.\n• Notification Access (optional): Reads app package names, download %, active media app, and navigation turn keywords. Message text is never saved.\n• Audio Sync (optional): Uses Android Visualizer(0) on digital output mix; never records room audio and stops on pause/DRM silence.\n\nContact: gorkemtaha1000@gmail.com</string>
     <string name="privacy_open_web">Open Full Policy</string>
+    <string name="terms_dialog_title">Terms of Use &amp; Disclaimer</string>
+    <string name="terms_dialog_body">1. Independent Software: OWogGlyph is an unofficial, independent companion app not affiliated with or endorsed by Nothing Technology Limited or any third-party brand.\n\n2. Hardware &amp; Safety: Uses only Nothing\'s official rootless Glyph Matrix SDK. Continuous LED animations use additional battery. Never let rear LEDs distract you while driving; lower brightness if sensitive to flashing lights.\n\n3. Offline &amp; User Content: Runs offline; you are responsible for custom animations or .owogglyph.json packs you import or share.\n\n4. Warranty Disclaimer: Provided \"AS IS\" under the MIT License without warranty of any kind.\n\nContact: gorkemtaha1000@gmail.com</string>
+    <string name="terms_open_web">Open Full Terms</string>
+    <string name="licenses_dialog_title">Open-Source Licenses &amp; Notices</string>
+    <string name="licenses_dialog_body">• OWogGlyph — MIT License\nCopyright © 2026 Görkem Taha Çanakcı.\n\n• Nothing Glyph Matrix SDK (glyph-matrix-sdk-2.0.aar)\nProvided by Nothing Technology Limited under its respective SDK terms.\n\n• Jetpack Compose, AndroidX Core/Lifecycle/Activity — Apache License 2.0\nCopyright © The Android Open Source Project.\n\n• Kotlin, kotlinx.serialization, kotlinx.coroutines — Apache License 2.0\nCopyright © JetBrains s.r.o.\n\nAll third-party trademarks belong to their respective owners.</string>
+    <string name="legal_consent_checkbox">I have read and accept the Privacy Policy and Terms of Use (independent app, MIT License).</string>
+    <string name="legal_consent_required_hint">Accept the Privacy Policy &amp; Terms of Use above to continue.</string>
+    <string name="legal_gate_title">Privacy Policy &amp; Terms</string>
+    <string name="legal_gate_body">Before continuing, please review and accept OWogGlyph\'s offline Privacy Policy and Terms of Use.</string>
+    <string name="legal_gate_accept">Accept &amp; Continue</string>
+    <string name="external_backup_confirm_title">Restore Full Backup?</string>
+    <string name="external_backup_confirm_body">This external backup file will replace your current settings, rules, and custom animations. Continue?</string>
+    <string name="external_backup_confirm_btn">Restore</string>
 
     <!-- Polish UI additions -->
     <string name="gallery_search_placeholder">Search animations…</string>

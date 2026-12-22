@@ -88,24 +88,25 @@ app/src/main/java/dev/owog/glyph/
 Requires **JDK 17** and **Android SDK (API 36)**.
 
 ```bash
-# Run unit tests, lint, and build debug APK
-./gradlew testDebugUnitTest lintDebug assembleDebug
+# Run unit tests, lint, and build debug APK (github flavor)
+./gradlew testPlayDebugUnitTest testGithubDebugUnitTest lintPlayDebug assembleGithubDebug
 
 # Install debug build via ADB
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/github/debug/app-github-debug.apk
 ```
 
-Release builds enable R8 minification and resource shrinking (`~2.6 MB` APK):
+Release builds enable R8 minification, log stripping, and resource shrinking with dedicated `play` (Google Play `.aab`) and `github` (GitHub Releases `.apk`) distribution flavors:
 
 ```bash
 # Optional signing via environment variables:
 # OWOG_KEYSTORE_PATH, OWOG_KEYSTORE_PASSWORD, OWOG_KEY_ALIAS, OWOG_KEY_PASSWORD
-./gradlew assembleRelease bundleRelease
+./gradlew assembleGithubRelease bundlePlayRelease
 ```
 
-Prebuilt APKs are also attached to [GitHub Releases](https://github.com/Gorkem-Taha/OWogGlyph/releases).
+Prebuilt APKs and `SHA256SUMS.txt` are also attached to [GitHub Releases](https://github.com/Gorkem-Taha/OWogGlyph/releases).
 
-## License
+## Legal & License
 
 Source code in this repository is licensed under the [MIT License](LICENSE).
+See [PRIVACY.md](PRIVACY.md) and [TERMS.md](TERMS.md) for privacy and usage notices.
 `app/libs/glyph-matrix-sdk-2.0.aar` is provided by Nothing Technology Limited under its respective SDK terms.
