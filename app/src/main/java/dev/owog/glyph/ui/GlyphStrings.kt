@@ -7,20 +7,16 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
 import android.widget.Toast
 import androidx.annotation.StringRes
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import dev.owog.glyph.R
 import dev.owog.glyph.core.GlyphAnimation
 import dev.owog.glyph.core.GlyphTrigger
@@ -38,45 +34,6 @@ enum class PermissionDisclosureType(
     USAGE_ACCESS(R.string.disclosure_usage_title, R.string.disclosure_usage_body),
     NOTIFICATION_LISTENER(R.string.disclosure_notif_title, R.string.disclosure_notif_body),
     RECORD_AUDIO(R.string.disclosure_audio_title, R.string.disclosure_audio_body),
-}
-
-@Composable
-fun PermissionDisclosureDialog(
-    type: PermissionDisclosureType,
-    onDismiss: () -> Unit,
-    onConfirm: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = NothingColors.Surface,
-        title = {
-            Text(
-                text = stringResource(type.titleRes),
-                color = NothingColors.TextPrimary,
-                fontSize = 16.sp,
-            )
-        },
-        text = {
-            Text(
-                text = stringResource(type.bodyRes),
-                color = NothingColors.TextMuted,
-                fontSize = 13.sp,
-            )
-        },
-        confirmButton = {
-            Button(
-                onClick = onConfirm,
-                colors = ButtonDefaults.buttonColors(containerColor = NothingColors.Red),
-            ) {
-                Text(stringResource(R.string.disclosure_continue), color = Color.White)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel), color = NothingColors.TextMuted)
-            }
-        },
-    )
 }
 
 @StringRes
@@ -240,12 +197,29 @@ fun GlyphAnimation.localizedCategory(): String {
 fun hasUsageStatsPermission(context: Context): Boolean {
     return runCatching {
         val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
-        val mode = appOps.unsafeCheckOpNoThrow(
-            AppOpsManager.OPSTR_GET_USAGE_STATS,
-            Process.myUid(),
-            context.packageName,
-        )
+        val mode = if (Build.VERSION.SDK_INT >= 36) {
+            appOps.checkOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS,
+                Process.myUid(),
+                context.packageName,
+                null,
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            appOps.unsafeCheckOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS,
+                Process.myUid(),
+                context.packageName,
+            )
+        }
         mode == AppOpsManager.MODE_ALLOWED
+    }.getOrDefault(false)
+}
+
+fun isBatteryOptimizationIgnored(context: Context): Boolean {
+    return runCatching {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+        pm.isIgnoringBatteryOptimizations(context.packageName)
     }.getOrDefault(false)
 }
 
@@ -286,7 +260,7 @@ fun readBoundedUtf8Text(context: Context, uri: Uri, maxBytes: Int): String {
 
 fun openExternalUrl(context: Context, url: String) {
     runCatching {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
     }
 }
 

@@ -6,7 +6,8 @@
 - Android 16 (`compileSdk = 36`, `targetSdk = 36`) compatibility and Google Play `.aab` bundle builds (`bundleRelease`) in Gradle and GitHub Actions CI.
 - Adaptive launcher icon (`mipmap-anydpi` with safe-zone foreground and Material You monochrome layer) and a dedicated transparent monochrome status bar notification icon (`ic_stat_owog`).
 - Preview / Studio Mode banner and simulator-safe render loop for devices without Nothing Glyph Matrix hardware.
-- Prominent in-app permission disclosure dialogs before Usage Access, Notification Listener, and Audio Visualizer requests, plus an About & Privacy section.
+- Prominent in-app permission disclosure dialogs before Usage Access, Notification Listener, and Audio Visualizer requests, an offline in-app Privacy Policy viewer, and a live Battery Optimization status indicator.
+- Modularized Compose UI into per-screen files (`StatesScreen`, `AppRulesScreen`, `EditorScreen`, `GalleryScreen`, `SharedDialogs`) with lifecycle-aware `EditorViewModel` (rotation-safe drafts, loop/once toggle, unsaved-change guard), real cached app icons and toggles on `AppRulesScreen`, searchable animation picker, gallery search/filters/delete confirmation, live dynamic Hero previews, and `.owogglyph.json` `application/octet-stream` import support.
 - Android 12+ `data_extraction_rules.xml` and `backup_rules.xml`, plus proper `<plurals>` resources for EN/TR.
 
 ### Changed & Fixed

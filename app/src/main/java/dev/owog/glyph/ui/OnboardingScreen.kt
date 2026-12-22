@@ -488,7 +488,8 @@ fun OnboardingScreen(
 private fun BadgeCard(text: String) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = NothingColors.Surface),
+        colors = nothingCardColors(),
+        border = NothingCardBorder,
         shape = RoundedCornerShape(12.dp),
     ) {
         Text(
@@ -510,7 +511,8 @@ private fun PermissionRowCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = NothingColors.Surface),
+        colors = nothingCardColors(),
+        border = NothingCardBorder,
         shape = RoundedCornerShape(12.dp),
     ) {
         Row(

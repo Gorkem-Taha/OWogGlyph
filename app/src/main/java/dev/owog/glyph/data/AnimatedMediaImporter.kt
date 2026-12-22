@@ -5,8 +5,11 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ImageDecoder
-import android.graphics.Movie
 import android.net.Uri
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.get
+import androidx.core.graphics.scale
+import androidx.core.graphics.withTranslation
 import dev.owog.glyph.core.GlyphFrame
 import dev.owog.glyph.core.MatrixGeometry
 import dev.owog.glyph.core.PixelEditorOps
@@ -121,7 +124,7 @@ object AnimatedMediaImporter {
 
     @Suppress("DEPRECATION")
     private fun decodeGifWithMovie(bytes: ByteArray): List<RawLumaFrame> {
-        val movie = Movie.decodeByteArray(bytes, 0, bytes.size) ?: return emptyList()
+        val movie = android.graphics.Movie.decodeByteArray(bytes, 0, bytes.size) ?: return emptyList()
         val w = movie.width()
         val h = movie.height()
         if (w <= 0 || h <= 0) return emptyList()
@@ -130,7 +133,7 @@ object AnimatedMediaImporter {
         val targetCount = (duration / 90).coerceIn(2, MAX_FRAMES)
         val stepMs = max(duration / targetCount, 60)
 
-        val renderBmp = Bitmap.createBitmap(SUPERSAMPLE, SUPERSAMPLE, Bitmap.Config.ARGB_8888)
+        val renderBmp = createBitmap(SUPERSAMPLE, SUPERSAMPLE)
         val canvas = Canvas(renderBmp)
         val scale = max(SUPERSAMPLE.toFloat() / w, SUPERSAMPLE.toFloat() / h)
         val dx = (SUPERSAMPLE - w * scale) / 2f
@@ -141,12 +144,11 @@ object AnimatedMediaImporter {
             var t = 0
             while (t < duration && frames.size < MAX_FRAMES) {
                 renderBmp.eraseColor(Color.TRANSPARENT)
-                canvas.save()
-                canvas.translate(dx, dy)
-                canvas.scale(scale, scale)
-                movie.setTime(t)
-                movie.draw(canvas, 0f, 0f)
-                canvas.restore()
+                canvas.withTranslation(dx, dy) {
+                    scale(scale, scale)
+                    movie.setTime(t)
+                    movie.draw(this, 0f, 0f)
+                }
 
                 val luma = bitmapToCenterCropLuma25x25(renderBmp)
                 frames.add(RawLumaFrame(luma, stepMs.coerceIn(60, 1000)))
@@ -167,13 +169,13 @@ object AnimatedMediaImporter {
         } else {
             bitmap
         }
-        val scaled = Bitmap.createScaledBitmap(cropped, MatrixGeometry.SIZE, MatrixGeometry.SIZE, true)
+        val scaled = cropped.scale(MatrixGeometry.SIZE, MatrixGeometry.SIZE)
         if (cropped !== bitmap) cropped.recycle()
 
         val out = IntArray(MatrixGeometry.PIXEL_COUNT)
         for (y in 0 until MatrixGeometry.SIZE) {
             for (x in 0 until MatrixGeometry.SIZE) {
-                val c = scaled.getPixel(x, y)
+                val c = scaled[x, y]
                 val alpha = Color.alpha(c) / 255.0
                 val lum = (0.299 * Color.red(c) + 0.587 * Color.green(c) + 0.114 * Color.blue(c)) * alpha
                 out[MatrixGeometry.indexOf(x, y)] = lum.roundToInt().coerceIn(0, 255)

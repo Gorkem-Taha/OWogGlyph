@@ -3,6 +3,8 @@ package dev.owog.glyph.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import androidx.core.graphics.get
+import androidx.core.graphics.scale
 import dev.owog.glyph.core.AudioWaveMode
 import dev.owog.glyph.core.GlyphAnimation
 import dev.owog.glyph.core.GlyphCodec
@@ -403,12 +405,12 @@ object GlyphRepository {
 
     /** Converts any Android [Bitmap] into a 25x25 monochrome circular [GlyphFrame]. */
     fun bitmapToGlyphFrame(bitmap: Bitmap, durationMs: Int = 250): GlyphFrame {
-        val scaled = Bitmap.createScaledBitmap(bitmap, MatrixGeometry.SIZE, MatrixGeometry.SIZE, true)
+        val scaled = bitmap.scale(MatrixGeometry.SIZE, MatrixGeometry.SIZE)
         val pixels = MutableList(MatrixGeometry.PIXEL_COUNT) { 0 }
         for (y in 0 until MatrixGeometry.SIZE) {
             for (x in 0 until MatrixGeometry.SIZE) {
                 if (!MatrixGeometry.isInside(x, y)) continue
-                val c = scaled.getPixel(x, y)
+                val c = scaled[x, y]
                 val alpha = Color.alpha(c) / 255.0
                 val lum = (0.299 * Color.red(c) + 0.587 * Color.green(c) + 0.114 * Color.blue(c)) * alpha
                 val v = lum.roundToInt().coerceIn(0, 255)

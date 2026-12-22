@@ -250,7 +250,8 @@ class LiveGlyphMonitorService : Service() {
 
         fun stop(context: Context) {
             GlyphRepository.setLiveMonitorEnabled(false)
-            context.stopService(Intent(context, LiveGlyphMonitorService::class.java))
+            val stopIntent = Intent(context, LiveGlyphMonitorService::class.java)
+            context.stopService(stopIntent)
         }
     }
 }

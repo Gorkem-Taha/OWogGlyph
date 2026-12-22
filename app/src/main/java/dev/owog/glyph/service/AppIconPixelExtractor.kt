@@ -1,11 +1,13 @@
 package dev.owog.glyph.service
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.get
+import androidx.core.graphics.scale
 import dev.owog.glyph.core.AudioGlyphRenderer
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
@@ -43,14 +45,14 @@ object AppIconPixelExtractor {
             val size = AudioGlyphRenderer.ICON_SIZE
             // Render at 4x resolution first for clean downsampling, then sample down to 11x11
             val hiRes = 44
-            val bmp = Bitmap.createBitmap(hiRes, hiRes, Bitmap.Config.ARGB_8888)
+            val bmp = createBitmap(hiRes, hiRes)
             val canvas = Canvas(bmp)
             // Inset adaptive foreground slightly so launcher safe zone fits nicely in 11x11
             val inset = if (rawDrawable is AdaptiveIconDrawable) -6 else 2
             preferred.setBounds(inset, inset, hiRes - inset, hiRes - inset)
             preferred.draw(canvas)
 
-            val small = Bitmap.createScaledBitmap(bmp, size, size, true)
+            val small = bmp.scale(size, size)
             bmp.recycle()
 
             val lumas = FloatArray(size * size)
@@ -61,7 +63,7 @@ object AppIconPixelExtractor {
 
             for (y in 0 until size) {
                 for (x in 0 until size) {
-                    val c = small.getPixel(x, y)
+                    val c = small[x, y]
                     val a = Color.alpha(c) / 255f
                     val lum = (0.299f * Color.red(c) + 0.587f * Color.green(c) + 0.114f * Color.blue(c)) * a
                     val idx = y * size + x
