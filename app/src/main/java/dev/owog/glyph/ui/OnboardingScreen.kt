@@ -38,6 +38,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -74,9 +75,11 @@ fun OnboardingScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val appState by GlyphRepository.state.collectAsState()
     val liveRunning by GlyphRuntimeCoordinator.liveServiceRunning.collectAsState()
+    val hardwareSupported by GlyphRuntimeCoordinator.hardwareSupported.collectAsState()
 
     var step by remember { mutableIntStateOf(0) }
     var permTick by remember { mutableIntStateOf(0) }
+    var pendingDisclosure by remember { mutableStateOf<PermissionDisclosureType?>(null) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -101,12 +104,13 @@ fun OnboardingScreen(
     val postNotifLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { _ ->
-        LiveGlyphMonitorService.start(context)
+        if (!LiveGlyphMonitorService.start(context)) {
+            Toast.makeText(context, context.getString(R.string.toast_live_service_failed), Toast.LENGTH_LONG).show()
+        }
     }
 
     val hasUsage = remember(permTick) { hasUsageStatsPermission(context) }
     val hasNotif = remember(permTick) { hasNotificationListenerPermission(context) }
-    val hasTyping = remember(permTick) { hasTypingAccessibilityPermission(context) }
     val hasAudio = remember(permTick) { hasRecordAudioPermission(context) }
 
     val heroAnim = remember(step) {
@@ -125,7 +129,7 @@ fun OnboardingScreen(
                 },
             )
             2 -> PresetAnimations.all().first { it.id == PresetAnimations.ID_PLASMA_BATTERY }
-            else -> PresetAnimations.all().first { it.id == PresetAnimations.ID_TYPING }
+            else -> PresetAnimations.all().first { it.id == PresetAnimations.ID_OWOG_PULSE }
         }
     }
 
@@ -139,7 +143,6 @@ fun OnboardingScreen(
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            // Top bar: step indicator + Skip
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -157,7 +160,6 @@ fun OnboardingScreen(
                 }
             }
 
-            // Middle content
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -187,6 +189,28 @@ fun OnboardingScreen(
                             fontSize = 13.sp,
                             textAlign = TextAlign.Center,
                         )
+                        if (!hardwareSupported) {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(containerColor = NothingColors.SurfaceAlt),
+                                shape = RoundedCornerShape(12.dp),
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = stringResource(R.string.preview_mode_banner_title),
+                                        color = NothingColors.Red,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.preview_mode_banner_body),
+                                        color = NothingColors.TextMuted,
+                                        fontSize = 11.sp,
+                                    )
+                                }
+                            }
+                        }
                         Spacer(Modifier.height(4.dp))
                         BadgeCard(stringResource(R.string.onboarding_badge_rootless))
                         BadgeCard(stringResource(R.string.onboarding_badge_privacy))
@@ -213,7 +237,11 @@ fun OnboardingScreen(
                             description = stringResource(R.string.onboarding_perm_usage_desc),
                             granted = hasUsage,
                             onClick = {
-                                runCatching { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+                                if (hasUsage) {
+                                    runCatching { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+                                } else {
+                                    pendingDisclosure = PermissionDisclosureType.USAGE_ACCESS
+                                }
                             },
                         )
                         PermissionRowCard(
@@ -221,15 +249,11 @@ fun OnboardingScreen(
                             description = stringResource(R.string.onboarding_perm_notif_desc),
                             granted = hasNotif,
                             onClick = {
-                                runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-                            },
-                        )
-                        PermissionRowCard(
-                            title = if (hasTyping) stringResource(R.string.perm_typing_on) else stringResource(R.string.perm_typing_off),
-                            description = stringResource(R.string.onboarding_perm_typing_desc),
-                            granted = hasTyping,
-                            onClick = {
-                                runCatching { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                                if (hasNotif) {
+                                    runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+                                } else {
+                                    pendingDisclosure = PermissionDisclosureType.NOTIFICATION_LISTENER
+                                }
                             },
                         )
                         PermissionRowCard(
@@ -237,7 +261,11 @@ fun OnboardingScreen(
                             description = stringResource(R.string.onboarding_perm_audio_desc),
                             granted = hasAudio,
                             onClick = {
-                                recordAudioLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                if (hasAudio) {
+                                    GlyphRepository.setAudioWaveMode(AudioWaveMode.AUTO_SYNC)
+                                } else {
+                                    pendingDisclosure = PermissionDisclosureType.RECORD_AUDIO
+                                }
                             },
                         )
                     }
@@ -292,8 +320,13 @@ fun OnboardingScreen(
                                                     context,
                                                     Manifest.permission.POST_NOTIFICATIONS,
                                                 ) == PackageManager.PERMISSION_GRANTED
-                                                if (hasPost) LiveGlyphMonitorService.start(context)
-                                                else postNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                                if (hasPost) {
+                                                    if (!LiveGlyphMonitorService.start(context)) {
+                                                        Toast.makeText(context, context.getString(R.string.toast_live_service_failed), Toast.LENGTH_LONG).show()
+                                                    }
+                                                } else {
+                                                    postNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                                }
                                             } else {
                                                 LiveGlyphMonitorService.stop(context)
                                             }
@@ -381,7 +414,6 @@ fun OnboardingScreen(
                 }
             }
 
-            // Bottom progress dots + Back / Next buttons
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -431,6 +463,24 @@ fun OnboardingScreen(
                 }
             }
         }
+    }
+
+    pendingDisclosure?.let { type ->
+        PermissionDisclosureDialog(
+            type = type,
+            onDismiss = { pendingDisclosure = null },
+            onConfirm = {
+                pendingDisclosure = null
+                when (type) {
+                    PermissionDisclosureType.USAGE_ACCESS ->
+                        runCatching { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+                    PermissionDisclosureType.NOTIFICATION_LISTENER ->
+                        runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+                    PermissionDisclosureType.RECORD_AUDIO ->
+                        recordAudioLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            },
+        )
     }
 }
 

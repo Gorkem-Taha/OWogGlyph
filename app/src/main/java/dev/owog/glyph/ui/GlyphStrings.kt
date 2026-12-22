@@ -6,18 +6,78 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Process
 import android.provider.Settings
 import android.widget.Toast
 import androidx.annotation.StringRes
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import dev.owog.glyph.R
 import dev.owog.glyph.core.GlyphAnimation
 import dev.owog.glyph.core.GlyphTrigger
 import dev.owog.glyph.core.PowerSuppressionReason
 import dev.owog.glyph.core.PresetAnimations
+import java.io.ByteArrayOutputStream
+
+const val PRIVACY_POLICY_URL = "https://github.com/Gorkem-Taha/OWogGlyph/blob/main/PRIVACY.md"
+const val GITHUB_REPO_URL = "https://github.com/Gorkem-Taha/OWogGlyph"
+
+enum class PermissionDisclosureType(
+    @StringRes val titleRes: Int,
+    @StringRes val bodyRes: Int,
+) {
+    USAGE_ACCESS(R.string.disclosure_usage_title, R.string.disclosure_usage_body),
+    NOTIFICATION_LISTENER(R.string.disclosure_notif_title, R.string.disclosure_notif_body),
+    RECORD_AUDIO(R.string.disclosure_audio_title, R.string.disclosure_audio_body),
+}
+
+@Composable
+fun PermissionDisclosureDialog(
+    type: PermissionDisclosureType,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = NothingColors.Surface,
+        title = {
+            Text(
+                text = stringResource(type.titleRes),
+                color = NothingColors.TextPrimary,
+                fontSize = 16.sp,
+            )
+        },
+        text = {
+            Text(
+                text = stringResource(type.bodyRes),
+                color = NothingColors.TextMuted,
+                fontSize = 13.sp,
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(containerColor = NothingColors.Red),
+            ) {
+                Text(stringResource(R.string.disclosure_continue), color = Color.White)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel), color = NothingColors.TextMuted)
+            }
+        },
+    )
+}
 
 @StringRes
 fun GlyphTrigger.titleRes(): Int = when (this) {
@@ -67,10 +127,10 @@ fun GlyphTrigger.localizedTitle(): String = stringResource(titleRes())
 @Composable
 fun GlyphTrigger.localizedSubtitle(): String = stringResource(subtitleRes())
 
-@Composable
-fun GlyphAnimation.localizedName(): String {
-    if (!builtIn) return name
-    val res = when (id) {
+@StringRes
+fun GlyphAnimation.localizedNameResOrNull(): Int? {
+    if (!builtIn) return null
+    return when (id) {
         PresetAnimations.ID_AWAKE_EYES -> R.string.preset_awake_eyes_name
         PresetAnimations.ID_SLEEPING_EYES -> R.string.preset_sleeping_eyes_name
         PresetAnimations.ID_PHONE_CALL -> R.string.preset_phone_call_name
@@ -99,6 +159,16 @@ fun GlyphAnimation.localizedName(): String {
         PresetAnimations.ID_MINI_TEXT -> R.string.preset_mini_text_name
         else -> null
     }
+}
+
+fun GlyphAnimation.localizedName(context: Context): String {
+    val res = localizedNameResOrNull()
+    return if (res != null) context.getString(res) else name
+}
+
+@Composable
+fun GlyphAnimation.localizedName(): String {
+    val res = localizedNameResOrNull()
     return if (res != null) stringResource(res) else name
 }
 
@@ -183,17 +253,9 @@ fun hasNotificationListenerPermission(context: Context): Boolean {
     return runCatching {
         val enabled = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
             ?: return false
-        enabled.contains(context.packageName)
-    }.getOrDefault(false)
-}
-
-fun hasTypingAccessibilityPermission(context: Context): Boolean {
-    return runCatching {
-        val enabled = Settings.Secure.getString(
-            context.contentResolver,
-            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-        ) ?: return false
-        enabled.contains(context.packageName)
+        enabled.split(':').any { entry ->
+            ComponentName.unflattenFromString(entry)?.packageName == context.packageName
+        }
     }.getOrDefault(false)
 }
 
@@ -202,6 +264,30 @@ fun hasRecordAudioPermission(context: Context): Boolean {
         context,
         Manifest.permission.RECORD_AUDIO,
     ) == PackageManager.PERMISSION_GRANTED
+}
+
+fun readBoundedUtf8Text(context: Context, uri: Uri, maxBytes: Int): String {
+    val stream = context.contentResolver.openInputStream(uri)
+        ?: error(context.getString(R.string.gallery_file_read_error))
+    stream.use { input ->
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        var total = 0
+        while (true) {
+            val n = input.read(buf)
+            if (n <= 0) break
+            total += n
+            require(total <= maxBytes) { "File exceeds ${maxBytes / (1024 * 1024)} MB limit" }
+            out.write(buf, 0, n)
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
+}
+
+fun openExternalUrl(context: Context, url: String) {
+    runCatching {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    }
 }
 
 fun openNothingToysManager(context: Context) {
@@ -227,7 +313,10 @@ fun openBatteryOptimizationSettings(context: Context) {
         context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
     }.onFailure {
         runCatching {
-            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS))
+            val appInfo = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", context.packageName, null)
+            }
+            context.startActivity(appInfo)
         }
     }
 }

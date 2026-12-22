@@ -46,6 +46,10 @@ data class GlyphFullBackup(
 }
 
 object GlyphCodec {
+    const val MAX_IMPORT_CHARS = 5 * 1024 * 1024
+    const val MAX_IMPORT_ANIMATIONS = 100
+    const val MAX_ANIMATION_FRAMES = 120
+
     val json = Json {
         prettyPrint = true
         ignoreUnknownKeys = true
@@ -75,6 +79,7 @@ object GlyphCodec {
      * sanitizing all frames to valid 25x25 bounds and brightness values.
      */
     fun decodeImport(rawJson: String): Result<List<GlyphAnimation>> = runCatching {
+        require(rawJson.length <= MAX_IMPORT_CHARS) { "JSON file exceeds 5 MB limit" }
         val trimmed = rawJson.trim()
         require(trimmed.isNotEmpty()) { "Empty JSON input" }
 
@@ -89,9 +94,10 @@ object GlyphCodec {
             listOf(json.decodeFromString<GlyphAnimation>(trimmed))
         }
 
-        parsed.map { anim ->
+        parsed.take(MAX_IMPORT_ANIMATIONS).map { anim ->
             anim.copy(
                 id = anim.id.trim().ifEmpty { "imported_${System.nanoTime()}" },
+                frames = anim.frames.take(MAX_ANIMATION_FRAMES),
                 builtIn = false,
             ).normalized()
         }
@@ -109,6 +115,7 @@ object GlyphCodec {
     }
 
     fun decodeFullBackup(rawJson: String): Result<GlyphFullBackup> = runCatching {
+        require(rawJson.length <= MAX_IMPORT_CHARS) { "Backup file exceeds 5 MB limit" }
         val trimmed = rawJson.trim()
         require(trimmed.isNotEmpty()) { "Empty backup JSON" }
         val backup = json.decodeFromString<GlyphFullBackup>(trimmed)
@@ -119,9 +126,10 @@ object GlyphCodec {
         backup.copy(
             masterBrightnessPercent = backup.masterBrightnessPercent.coerceIn(10, 100),
             notificationDurationSec = backup.notificationDurationSec.coerceIn(3, 15),
-            customAnimations = backup.customAnimations.map { anim ->
+            customAnimations = backup.customAnimations.take(MAX_IMPORT_ANIMATIONS).map { anim ->
                 anim.copy(
                     id = anim.id.trim().ifEmpty { "restored_${System.nanoTime()}" },
+                    frames = anim.frames.take(MAX_ANIMATION_FRAMES),
                     builtIn = false,
                 ).normalized()
             },

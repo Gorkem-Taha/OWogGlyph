@@ -47,6 +47,13 @@ object GlyphRuntimeCoordinator {
     private val _activeTimer = MutableStateFlow<ActiveTimerState?>(null)
     val activeTimer: StateFlow<ActiveTimerState?> = _activeTimer.asStateFlow()
 
+    private val _hardwareSupported = MutableStateFlow(true)
+    val hardwareSupported: StateFlow<Boolean> = _hardwareSupported.asStateFlow()
+
+    fun setHardwareSupported(supported: Boolean) {
+        _hardwareSupported.value = supported
+    }
+
     fun setLiveServiceRunning(running: Boolean) {
         _liveServiceRunning.value = running
         if (!running && !_toyServiceBound.value) {

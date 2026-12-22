@@ -8,6 +8,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 import kotlin.math.hypot
 
 class OWogGlyphCoreTest {
@@ -103,7 +104,7 @@ class OWogGlyphCoreTest {
     @Test
     fun ruleEngineResolvesNewPrioritiesAndFiveSecondNotificationTimeout() {
         val presets = PresetAnimations.all()
-        val rules = PresetAnimations.defaultRules()
+        val rules = PresetAnimations.defaultRules(includeRegionalTurkishBanks = true)
 
         // Idle screen on -> Awake Eyes
         assertEquals(
@@ -117,7 +118,7 @@ class OWogGlyphCoreTest {
             RuleEngine.resolveAnimation(DeviceState(screenOn = false), rules, presets)?.id,
         )
 
-        // Bank app in foreground -> Money animation
+        // Bank app in foreground -> Money animation (regional TR defaults)
         assertEquals(
             PresetAnimations.ID_MONEY,
             RuleEngine.resolveAnimation(
@@ -127,23 +128,12 @@ class OWogGlyphCoreTest {
             )?.id,
         )
 
-        // Typing beats foreground app
-        assertEquals(
-            PresetAnimations.ID_TYPING,
-            RuleEngine.resolveAnimation(
-                DeviceState(screenOn = true, typingActive = true, foregroundPackage = "com.whatsapp"),
-                rules,
-                presets,
-            )?.id,
-        )
-
-        // Downloading beats typing & foreground app
+        // Downloading beats foreground app
         assertEquals(
             PresetAnimations.ID_DOWNLOADING,
             RuleEngine.resolveAnimation(
                 DeviceState(
                     screenOn = true,
-                    typingActive = true,
                     downloading = true,
                     downloadProgressPercent = 65,
                     foregroundPackage = "com.instagram.android",
@@ -334,13 +324,14 @@ class OWogGlyphCoreTest {
             )?.id,
         )
 
-        // Typing still takes priority over music playing
+        // Downloading still takes priority over music playing
         assertEquals(
-            PresetAnimations.ID_TYPING,
+            PresetAnimations.ID_DOWNLOADING,
             RuleEngine.resolveAnimation(
                 DeviceState(
                     screenOn = true,
-                    typingActive = true,
+                    downloading = true,
+                    downloadProgressPercent = 40,
                     musicPlaying = true,
                     activeMediaPackage = "com.spotify.music",
                 ),
@@ -354,7 +345,7 @@ class OWogGlyphCoreTest {
     fun audioWaveRendererDrawsAppLogoAndScalesOuterRingWithEnergy() {
         assertEquals(
             AudioGlyphRenderer.BuiltInLogo.YOUTUBE,
-            AudioGlyphRenderer.resolveBuiltInLogo("app.revanced.android.youtube"),
+            AudioGlyphRenderer.resolveBuiltInLogo("com.google.android.youtube"),
         )
         assertEquals(
             AudioGlyphRenderer.BuiltInLogo.SPOTIFY,
@@ -798,5 +789,141 @@ class OWogGlyphCoreTest {
         assertEquals(GlyphStoreData.CURRENT_STORE_SCHEMA, migrated.schemaVersion)
         assertNotNull(migrated.rules.firstOrNull { it.trigger == GlyphTrigger.TIMER_ACTIVE })
         assertNotNull(migrated.rules.firstOrNull { it.trigger == GlyphTrigger.NAVIGATION })
+    }
+
+    @Test
+    fun pocketModeDoesNotSuppressFaceDownDeskAndFlipToGlyphWorksTogether() {
+        val scheduleOff = NightScheduleConfig(mode = NightScheduleMode.OFF)
+
+        // Face-down on a desk covers front proximity sensor (isProximityNear=true, isFaceDown=true):
+        // Pocket Mode MUST NOT suppress LEDs so Nothing Phone (3) back matrix stays visible!
+        val faceDownWithPocketAndFlip = SmartPowerPolicy.evaluate(
+            userPaused = false,
+            pocketModeEnabled = true,
+            isProximityNear = true,
+            flipToGlyphOnly = true,
+            isFaceDown = true,
+            schedule = scheduleOff,
+            currentHour = 14,
+            currentMinute = 0,
+            baseBrightnessPercent = 80,
+        )
+        assertTrue(faceDownWithPocketAndFlip.allowOutput)
+        assertEquals(80, faceDownWithPocketAndFlip.effectiveBrightness)
+        assertNull(faceDownWithPocketAndFlip.suppressionReason)
+
+        // In a pocket (upright/tilted, not face-down) with proximity covered -> suppressed!
+        val inPocket = SmartPowerPolicy.evaluate(
+            userPaused = false,
+            pocketModeEnabled = true,
+            isProximityNear = true,
+            flipToGlyphOnly = false,
+            isFaceDown = false,
+            schedule = scheduleOff,
+            currentHour = 14,
+            currentMinute = 0,
+            baseBrightnessPercent = 80,
+        )
+        assertFalse(inPocket.allowOutput)
+        assertEquals(PowerSuppressionReason.POCKET_COVERED, inPocket.suppressionReason)
+    }
+
+    @Test
+    fun navigationParserIgnoresNonTurnMapNotifications() {
+        assertNull(
+            NavigationParser.parseFromNotification(
+                "com.google.android.apps.maps",
+                "Location sharing",
+                "Sharing your real-time location",
+            ),
+        )
+        assertNull(
+            NavigationParser.parseFromNotification(
+                "com.google.android.apps.maps",
+                "Offline maps",
+                "Downloading Istanbul region",
+            ),
+        )
+        assertEquals(
+            NavigationDirection.STRAIGHT,
+            NavigationParser.parseFromNotification(
+                "com.google.android.apps.maps",
+                "500 m",
+                "Continue straight on E5",
+            ),
+        )
+    }
+
+    @Test
+    fun clockAndTimeFormattingStayAsciiUnderArabicLocale() {
+        val prev = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("ar-SA"))
+            assertEquals("09:05", SmartPowerPolicy.formatTime(9, 5))
+            val clock = DynamicModesRenderer.renderLiveClockFrame(9, 5, 30)
+            val topDigits = (8..16).sumOf { x -> (5..9).count { y -> clock.pixels[MatrixGeometry.indexOf(x, y)] > 200 } }
+            val botDigits = (8..16).sumOf { x -> (14..18).count { y -> clock.pixels[MatrixGeometry.indexOf(x, y)] > 200 } }
+            assertTrue("Clock hours must render ASCII digits even on Arabic locale", topDigits >= 10)
+            assertTrue("Clock minutes must render ASCII digits even on Arabic locale", botDigits >= 10)
+        } finally {
+            Locale.setDefault(prev)
+        }
+    }
+
+    @Test
+    fun globalDefaultRulesExcludeModdedAppsAndRegionalBanks() {
+        val globalRules = PresetAnimations.defaultRules(includeRegionalTurkishBanks = false)
+        assertTrue(globalRules.none { it.targetPackage?.contains("revanced", ignoreCase = true) == true })
+        assertTrue(globalRules.none { it.targetPackage == "com.akbank.android.apps.akbank_direkt" })
+        assertTrue(globalRules.none { it.trigger == GlyphTrigger.TYPING })
+        assertTrue(globalRules.any { it.targetPackage == "com.google.android.youtube" })
+    }
+
+    @Test
+    fun repositoryPreservesPriorityAndResetsStateRuleOnDeletedCustomAnimation() {
+        val customId = "custom_unit_test_anim"
+        val customAnim = GlyphAnimation(
+            id = customId,
+            name = "Unit Custom",
+            frames = listOf(GlyphFrame(MatrixGeometry.emptyPixels(), 180).withPixel(12, 12, 255)),
+            builtIn = false,
+        )
+        GlyphRepository.saveCustomAnimation(customAnim)
+        GlyphRepository.upsertStateRule(GlyphTrigger.SCREEN_ON, customId, enabled = true)
+        val ruleId = GlyphRepository.state.value.data.rules
+            .first { it.trigger == GlyphTrigger.SCREEN_ON && it.targetPackage == null }.id
+        val beforePrio = GlyphRepository.state.value.data.rules.first { it.id == ruleId }.priority
+
+        GlyphRepository.adjustRulePriority(ruleId, +15)
+        val raisedPrio = GlyphRepository.state.value.data.rules.first { it.id == ruleId }.priority
+        assertEquals(beforePrio + 15, raisedPrio)
+
+        // Toggling or changing animation via upsertStateRule must preserve custom priority
+        GlyphRepository.upsertStateRule(GlyphTrigger.SCREEN_ON, customId, enabled = false)
+        val afterToggle = GlyphRepository.state.value.data.rules
+            .first { it.trigger == GlyphTrigger.SCREEN_ON && it.targetPackage == null }
+        assertEquals(raisedPrio, afterToggle.priority)
+        assertFalse(afterToggle.enabled)
+
+        // Deleting the custom animation resets the state rule to the trigger's built-in fallback
+        GlyphRepository.deleteCustomAnimation(customId)
+        val afterDelete = GlyphRepository.state.value.data.rules
+            .first { it.trigger == GlyphTrigger.SCREEN_ON && it.targetPackage == null }
+        assertEquals(PresetAnimations.ID_AWAKE_EYES, afterDelete.animationId)
+
+        // Restore default priority cleanly
+        GlyphRepository.resetRulePriorities()
+        GlyphRepository.upsertStateRule(GlyphTrigger.SCREEN_ON, PresetAnimations.ID_AWAKE_EYES, enabled = true)
+    }
+
+    @Test
+    fun pixelFontCapsVeryLongTextAndCodecRejectsOversizedImport() {
+        val hugeText = "A".repeat(500)
+        val anim = PixelFont.buildTextAnimation(id = "cap_test", name = "Cap", text = hugeText)
+        assertTrue("Marquee frames must stay bounded for long inputs", anim.frames.size <= 200)
+
+        val hugeJson = " ".repeat(GlyphCodec.MAX_IMPORT_CHARS + 10)
+        assertTrue(GlyphCodec.decodeImport(hugeJson).isFailure)
+        assertTrue(GlyphCodec.decodeFullBackup(hugeJson).isFailure)
     }
 }

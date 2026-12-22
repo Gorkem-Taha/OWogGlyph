@@ -38,10 +38,10 @@ Includes 26 built-in animations and a configurable priority rule engine (`↑ / 
 - **Charging**: Live battery percentage, synchronized battery bar fill, and outer charge arc.
 - **Downloads**: Live percentage and progress bar read from standard Android download notifications.
 - **Clock, Pomodoro & Navigation**: Live digital clock with a 60-second outer ring, an in-app 5/15/25-minute Pomodoro timer, and turn-by-turn arrows parsed from Google Maps, Waze, Yandex, OsmAnd, and HERE notifications.
-- **Device & app triggers**: In-call, per-app notifications (configurable `3–15 s` window), fallback all-notifications rule, typing indicator (`…`), foreground app rules, Do Not Disturb, screen off (AOD), and idle screen on.
+- **Device & app triggers**: In-call, per-app notifications (configurable `3–15 s` window), fallback all-notifications rule, foreground app rules, Do Not Disturb, screen off (AOD), and idle screen on.
 
 ### Power & Sensor Controls
-- **Pocket Mode**: Turns off the matrix when the proximity sensor is covered.
+- **Pocket Mode**: Turns off the matrix when the proximity sensor is covered inside a pocket while keeping face-down desk mode active.
 - **Flip to Glyph Only**: Optional face-down gravity sensor filter so LEDs only light when the phone rests screen-down.
 - **Night Schedule**: Time-range scheduler (supports overnight spans such as `23:00–07:00`) to dim LEDs to `15%` or turn them off.
 - **Live Status & Pause**: Top status card showing what is currently active on the matrix with a one-tap pause/resume button and optional boot auto-start.
@@ -59,8 +59,7 @@ OWogGlyph does not request `INTERNET` or `QUERY_ALL_PACKAGES`. App listing uses 
 | `com.nothing.ketchum.permission.ENABLE` | Sending 25×25 frames to Nothing's Glyph service | Required for hardware output |
 | Usage Access (`PACKAGE_USAGE_STATS`) | Detecting the current foreground app | Read locally; never stored or sent |
 | Notification Listener | Per-app alerts, download %, active media app logo, navigation turns | Does not store or transmit personal message bodies |
-| Accessibility Service | Detecting typing events for the `…` animation | `canRetrieveWindowContent="false"`; never reads text or passwords |
-| `RECORD_AUDIO` | Global output mix capture via `Visualizer(0)` | Does not record room audio; released immediately on pause; rhythm mode works without it |
+| `RECORD_AUDIO` | Global output mix capture via `Visualizer(0)` | Does not record room audio; released immediately on pause or DRM silence; rhythm mode works without it |
 | `POST_NOTIFICATIONS` / `RECEIVE_BOOT_COMPLETED` | Foreground service notification and optional auto-start after reboot | Can be toggled off anytime |
 
 See [PRIVACY.md](PRIVACY.md) for details.
@@ -101,7 +100,7 @@ Release builds enable R8 minification and resource shrinking (`~2.6 MB` APK):
 ```bash
 # Optional signing via environment variables:
 # OWOG_KEYSTORE_PATH, OWOG_KEYSTORE_PASSWORD, OWOG_KEY_ALIAS, OWOG_KEY_PASSWORD
-./gradlew assembleRelease
+./gradlew assembleRelease bundleRelease
 ```
 
 Prebuilt APKs are also attached to [GitHub Releases](https://github.com/Gorkem-Taha/OWogGlyph/releases).

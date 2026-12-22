@@ -1,10 +1,8 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">OWogGlyph</string>
     <string name="toy_name">OWogGlyph</string>
     <string name="toy_summary">Özel piksel sanat, küçük yazı, durum ve uygulama animasyonları</string>
     <string name="notif_listener_label">OWogGlyph Bildirim &amp; Medya Dinleyici</string>
-    <string name="typing_service_label">OWogGlyph Yazma Algılayıcı</string>
-    <string name="typing_service_desc">Yalnızca klavyede yazı yazma hareketini algılayarak Glyph animasyonu oynatır. Yazdığınız metinleri asla okumaz veya kaydetmez.</string>
 
     <!-- Navigation tabs -->
     <string name="tab_states">Durumlar</string>
@@ -14,10 +12,13 @@
 
     <!-- Header & main controls -->
     <string name="app_subtitle">Rootsuz • 25×25 Glyph Matrix Studio</string>
+    <string name="preview_mode_banner_title">Önizleme &amp; Stüdyo Modu</string>
+    <string name="preview_mode_banner_body">Bu cihazda Nothing Glyph Matrix donanımı algılanmadı. 25×25 piksel animasyon tasarlayabilir, kuralları ekranda canlı test edebilir ve .owogglyph.json paketi dışa aktarabilirsin.</string>
     <string name="live_mode_title">Canlı Durum &amp; Uygulama Modu</string>
     <string name="live_mode_desc_default">Açık uygulamaya, şarja, aramaya ve sese göre arka LED\'i otomatik değiştirir</string>
     <string name="live_mode_desc_toy_active">Canlı Mod aktif — Glyph Toy çakışması otomatik engelleniyor</string>
     <string name="live_mode_desc_toy_bound">Glyph Toy bağlı — sürekli canlı takip için bunu da açabilirsin</string>
+    <string name="toast_live_service_failed">Canlı Mod servisi başlatılamadı. Bildirim ve pil ayarlarını kontrol et.</string>
     <string name="auto_start_boot_title">Telefon açılınca otomatik başlat</string>
     <string name="auto_start_boot_desc">Cihaz yeniden başladığında Canlı Mod\'u kendiliğinden devam ettirir</string>
     <string name="led_brightness">LED Parlaklığı</string>
@@ -38,16 +39,29 @@
     <string name="toast_audio_sync_enabled">Gerçek ses senkronu aktif!</string>
     <string name="toast_audio_sync_denied">Mikrofon izni verilmedi — ritmik dalga yedeği kullanılacak</string>
 
-    <!-- Permissions card -->
+    <!-- Permissions card & Prominent Disclosures -->
     <string name="permissions_title">İsteğe Bağlı İzinler (Root Gerekmez)</string>
     <string name="perm_usage_on">Kullanım: Açık</string>
     <string name="perm_usage_off">Kullanım İzni Ver</string>
     <string name="perm_notif_on">Bildirim &amp; Medya: Açık</string>
     <string name="perm_notif_off">Bildirim &amp; Medya</string>
-    <string name="perm_typing_on">Yazma: Açık</string>
-    <string name="perm_typing_off">Yazma İzni</string>
     <string name="perm_audio_on">Ses Senkronu: Açık</string>
     <string name="perm_audio_off">Ses Senkronu İzni</string>
+
+    <string name="disclosure_usage_title">Kullanım Erişimi Bilgilendirmesi</string>
+    <string name="disclosure_usage_body">OWogGlyph, seçtiğin uygulama bazlı piksel animasyonunu arka LED\'de göstermek için ekrandaki aktif uygulamanın paket adını yalnızca cihaz belleğinde okur. Kullanım geçmişi asla kaydedilmez veya dışarı gönderilmez (uygulamanın internet izni yoktur).</string>
+    <string name="disclosure_notif_title">Bildirim Erişimi Bilgilendirmesi</string>
+    <string name="disclosure_notif_body" formatted="false">OWogGlyph, LED animasyonlarını tetiklemek için yalnızca cihaz içinde bildirim paket adını, indirme yüzdesini, aktif medya uygulamasını ve devam eden navigasyon yön anahtar kelimelerini okur. Kişisel mesaj içerikleri asla saklanmaz veya paylaşılmaz.</string>
+    <string name="disclosure_audio_title">Ses Ekolayzer İzni Bilgilendirmesi</string>
+    <string name="disclosure_audio_body">Android, dijital ses çıkışına Visualizer(0) bağlamak için RECORD_AUDIO izni ister. OWogGlyph ortam sesi veya konuşma kaydetmez ve ses durduğunda oturumu anında kapatır. Bu izin olmadan da Ritmik Dalga modunu kullanabilirsin.</string>
+    <string name="disclosure_continue">Devam Et</string>
+
+    <!-- About & Privacy card -->
+    <string name="about_card_title">Hakkında &amp; Gizlilik</string>
+    <string name="about_unofficial_note" formatted="false">Nothing Phone (3) için bağımsız, resmi olmayan stüdyo. %100 çevrimdışı çalışır ve veri toplamaz.</string>
+    <string name="about_version_label">Sürüm %1$s</string>
+    <string name="about_privacy_btn">Gizlilik Politikası</string>
+    <string name="about_source_btn">GitHub</string>
 
     <!-- State rules list -->
     <string name="section_state_rules">DURUMA GÖRE PİKSEL KURALLARI</string>
@@ -71,12 +85,15 @@
     <string name="editor_led_live">LED Canlı</string>
     <string name="editor_led_test">LED Test</string>
     <string name="editor_save">Kaydet</string>
+    <string name="editor_new_canvas">Yeni</string>
     <string name="editor_anim_name">Animasyon Adı</string>
     <string name="editor_default_name">Yeni Piksel</string>
     <string name="editor_copy_suffix">%1$s (Kopya)</string>
-    <string name="editor_saved_desc">Editörde oluşturuldu (%1$d kare)</string>
+    <plurals name="editor_saved_desc">
+        <item quantity="one">Editörde oluşturuldu (%1$d kare)</item>
+        <item quantity="other">Editörde oluşturuldu (%1$d kare)</item>
+    </plurals>
     <string name="editor_saved_toast">Kaydedildi: %1$s</string>
-    <string name="editor_image_imported_toast">Görsel 25×25 piksele dönüştürüldü</string>
     <string name="editor_image_error_toast">Görsel okunamadı: %1$s</string>
     <string name="brush_erase">Silgi</string>
     <string name="brush_low">Kısık</string>
@@ -101,14 +118,20 @@
     <string name="cd_shift_up">Yukarı Kaydır</string>
     <string name="cd_shift_down">Aşağı Kaydır</string>
     <string name="cd_shift_right">Sağa Kaydır</string>
-    <string name="import_media_title">GIF / Resim İçe Aktar (%1$d kare)</string>
+    <plurals name="import_media_title">
+        <item quantity="one">GIF / Resim İçe Aktar (%1$d kare)</item>
+        <item quantity="other">GIF / Resim İçe Aktar (%1$d kare)</item>
+    </plurals>
     <string name="import_threshold">Eşik: %1$d</string>
     <string name="import_contrast">Kontrast: %1$.1fx</string>
     <string name="import_speed">Hız: %1$.1fx</string>
     <string name="import_invert">Renkleri tersle</string>
     <string name="import_replace_anim">Animasyon Olarak Al</string>
     <string name="import_into_frame">Bu Kareye Al</string>
-    <string name="editor_gif_imported_toast">%1$d kare editöre aktarıldı!</string>
+    <plurals name="editor_gif_imported_toast">
+        <item quantity="one">%1$d kare editöre aktarıldı!</item>
+        <item quantity="other">%1$d kare editöre aktarıldı!</item>
+    </plurals>
     <string name="editor_frames_header">Kareler (%1$d/%2$d) • %3$d ms</string>
     <string name="cd_duplicate_frame">Kopyala</string>
     <string name="cd_add_frame">Yeni Kare</string>
@@ -117,6 +140,7 @@
     <!-- Compact text dialog -->
     <string name="text_dialog_title">Küçük Piksel Yazı Oluştur</string>
     <string name="text_dialog_label">Metin (Türkçe destekli)</string>
+    <string name="text_char_limit">%1$d / %2$d</string>
     <string name="text_font_3x5">Mini 3×5 (Önerilen)</string>
     <string name="text_font_5x7">Orta 5×7</string>
     <string name="text_subtle_border">İnce çerçeve çizgisi</string>
@@ -127,15 +151,27 @@
 
     <!-- Gallery screen -->
     <string name="gallery_title">Galeri &amp; Paylaşım</string>
-    <string name="gallery_subtitle">%1$d animasyon • .owogglyph.json uyumlu</string>
+    <plurals name="gallery_subtitle">
+        <item quantity="one">%1$d animasyon • .owogglyph.json uyumlu</item>
+        <item quantity="other">%1$d animasyon • .owogglyph.json uyumlu</item>
+    </plurals>
     <string name="gallery_import_file">Dosyadan Al</string>
     <string name="gallery_paste_json">JSON Yapıştır</string>
     <string name="gallery_export_all">Hepsi</string>
-    <string name="gallery_meta_builtin">%1$s • %2$d kare • Hazır</string>
-    <string name="gallery_meta_custom">%1$s • %2$d kare • Özel</string>
+    <plurals name="gallery_meta_builtin">
+        <item quantity="one">%1$s • %2$d kare • Hazır</item>
+        <item quantity="other">%1$s • %2$d kare • Hazır</item>
+    </plurals>
+    <plurals name="gallery_meta_custom">
+        <item quantity="one">%1$s • %2$d kare • Özel</item>
+        <item quantity="other">%1$s • %2$d kare • Özel</item>
+    </plurals>
     <string name="gallery_copy_json">JSON Kopyala</string>
     <string name="gallery_json_copied_toast">JSON panoya kopyalandı</string>
-    <string name="gallery_import_success_toast">%1$d animasyon içe aktarıldı!</string>
+    <plurals name="gallery_import_success_toast">
+        <item quantity="one">%1$d animasyon içe aktarıldı!</item>
+        <item quantity="other">%1$d animasyon içe aktarıldı!</item>
+    </plurals>
     <string name="gallery_import_invalid_toast">Geçersiz dosya: %1$s</string>
     <string name="gallery_paste_title">OWogGlyph JSON İçe Aktar</string>
     <string name="gallery_paste_label">Paylaşılan JSON metnini yapıştır</string>
@@ -147,11 +183,14 @@
     <string name="share_subject">OWogGlyph Animasyonu</string>
     <string name="share_chooser">OWogGlyph Paylaş</string>
     <string name="share_error_toast">Paylaşım hatası: %1$s</string>
-    <string name="anim_frames_count">%1$s • %2$d kare</string>
+    <plurals name="anim_frames_count">
+        <item quantity="one">%1$s • %2$d kare</item>
+        <item quantity="other">%1$s • %2$d kare</item>
+    </plurals>
 
     <!-- Foreground service notification -->
     <string name="service_channel_name">OWogGlyph Canlı Matrix</string>
-    <string name="service_channel_desc">Durum, arama, yazma, indirme, şarj ve uygulama bazlı Glyph Matrix kontrolü</string>
+    <string name="service_channel_desc">Durum, arama, indirme, şarj, ses ve uygulama bazlı Glyph Matrix kontrolü</string>
     <string name="service_notif_title">OWogGlyph Canlı Mod Aktif</string>
     <string name="service_notif_text">Durum, bildirim ve uygulama kurallarına göre arka LED yönetiliyor</string>
     <string name="service_action_stop">Durdur</string>
@@ -172,8 +211,7 @@
     <string name="onboarding_step2_title">İsteğe Bağlı İzinler</string>
     <string name="onboarding_step2_body">Her izin tamamen isteğe bağlıdır ve veriler cihazından asla çıkmaz. Sadece kullanmak istediklerini aç:</string>
     <string name="onboarding_perm_usage_desc">Uygulama bazlı pikseller için ekranda açık uygulamayı algılar.</string>
-    <string name="onboarding_perm_notif_desc" formatted="false">5 sn bildirim, canlı indirme % ve ses çalan uygulama logosu. Mesaj içeriği okunmaz.</string>
-    <string name="onboarding_perm_typing_desc">Yazarken \"...\" konuşma balonunu gösterir. Yazdığın metin veya şifreler asla okunmaz.</string>
+    <string name="onboarding_perm_notif_desc" formatted="false">Uygulama bildirimleri, canlı indirme %, ses çalan uygulama logosu ve navigasyon okları. Mesaj içeriği okunmaz.</string>
     <string name="onboarding_perm_audio_desc">Ekolayzer çubuklarını çıkış sesine senkronlar (ortam dinlemez). İzin yoksa ritmik dalga çalışır.</string>
 
     <string name="onboarding_step3_title">Canlı Mod &amp; Arka Plan</string>
@@ -209,7 +247,7 @@
     <string name="cd_priority_down">Önceliği azalt</string>
     <string name="backup_export_btn">Tam Yedek Al</string>
     <string name="backup_restore_btn">Yedekten Dön</string>
-    <string name="backup_restored_toast">Yedek geri yüklendi (%1$d özel, %2$d kural)!</string>
+    <string name="backup_restored_toast" tools:ignore="PluralsCandidate">Yedek geri yüklendi (%1$d özel, %2$d kural)!</string>
     <string name="backup_invalid_toast">Geçersiz yedek dosyası: %1$s</string>
 
     <!-- Live hero card & Smart Power controls -->
@@ -226,7 +264,7 @@
 
     <string name="power_card_title">Akıllı Güç &amp; Sensörler</string>
     <string name="pocket_mode_title">Cep Modu</string>
-    <string name="pocket_mode_desc">Yakınlık sensörü kapalıyken (cepte) LED\'i otomatik söndürür</string>
+    <string name="pocket_mode_desc">Telefon cepteyken LED\'i otomatik söndürür; masada yüzüstü dururken açık bırakır</string>
     <string name="flip_glyph_title">Sadece Yüzüstü (Flip to Glyph)</string>
     <string name="flip_glyph_desc">Telefon sadece yüzüstü masadayken arka LED\'i yakar</string>
     <string name="night_schedule_title">Gece / Sessiz Saat Zamanlayıcısı</string>
@@ -239,8 +277,8 @@
     <string name="notif_duration_value">%1$d sn</string>
     <string name="trigger_downloading_title" formatted="false">İndirme Yapılıyor (% Bar)</string>
     <string name="trigger_downloading_sub">Dosya/uygulama indirirken canlı yüzde ve dolum barı</string>
-    <string name="trigger_typing_title">Yazı Yazıyor</string>
-    <string name="trigger_typing_sub">Klavyede yazı yazarken (isteğe bağlı erişilebilirlik)</string>
+    <string name="trigger_typing_title">Sohbet Balonu</string>
+    <string name="trigger_typing_sub">Mesajlaşma uygulamaları için hazır konuşma balonu animasyonu</string>
     <string name="trigger_music_title">Müzik / Ses Çalıyor</string>
     <string name="trigger_music_sub">Ortada ses gelen uygulamanın logosu, kenarlarda dikey ekolayzer</string>
     <string name="trigger_app_fg_title">Açık Uygulama</string>
@@ -258,7 +296,7 @@
     <string name="cat_screen_on">Ekran Açık</string>
     <string name="cat_screen_off">Ekran Kapalı</string>
     <string name="cat_call">Arama</string>
-    <string name="cat_typing">Yazma</string>
+    <string name="cat_typing">Sohbet</string>
     <string name="cat_download">İndirme</string>
     <string name="cat_app">Uygulama</string>
     <string name="cat_bank">Banka</string>
@@ -281,8 +319,8 @@
     <string name="preset_sleeping_eyes_desc">Ekran kapalıyken/AOD için sakin, az pil yiyen uyku animasyonu</string>
     <string name="preset_phone_call_name">Telefon Görüşmesi</string>
     <string name="preset_phone_call_desc">Aramadayken kulağında telefonla konuşan piksel insan ve ses dalgaları</string>
-    <string name="preset_typing_name">Yazı Yazıyor (…)</string>
-    <string name="preset_typing_desc">Klavyede yazarken konuşma balonunda yumuşak dalgalanan 3 nokta</string>
+    <string name="preset_typing_name">Sohbet Balonu (…)</string>
+    <string name="preset_typing_desc">Konuşma balonunda yumuşak dalgalanan 3 nokta</string>
     <string name="preset_downloading_name" formatted="false">Canlı İndirme (% Bar)</string>
     <string name="preset_downloading_desc">İndirme sırasında gerçek yüzde ve dolan bar gösterir</string>
     <string name="preset_instagram_name">Instagram Kamera</string>
@@ -290,7 +328,7 @@
     <string name="preset_whatsapp_name">WhatsApp Balonu</string>
     <string name="preset_whatsapp_desc">WhatsApp için titreşen piksel ahizeli konuşma balonu</string>
     <string name="preset_telegram_name">Telegram Uçağı</string>
-    <string name="preset_telegram_desc">Telegram için yıldız izi bırakarak süzülen piksel kağıt uçak</string>
+    <string name="preset_telegram_desc">Telegram için yıldız izi bırakarak süzülen piksel kâğıt uçak</string>
     <string name="preset_money_name">Parlayan Sikke</string>
     <string name="preset_money_desc">Banka ve finans uygulamaları için dönen parıltılı piksel para</string>
     <string name="preset_youtube_name">YouTube Play</string>

@@ -1,5 +1,6 @@
 package dev.owog.glyph.core
 
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -44,76 +45,97 @@ object PresetAnimations {
     const val ID_CAMERA_SHUTTER = "preset_camera_shutter"
     const val ID_MINI_TEXT = "preset_mini_text"
 
-    fun all(): List<GlyphAnimation> = listOf(
-        awakeEyes(),
-        sleepingEyes(),
-        phoneCallPerson(),
-        typingAnimation(),
-        downloadingPreview(),
-        instagramAnim(),
-        whatsappAnim(),
-        telegramAnim(),
-        moneyBanksAnim(),
-        youtubeAnim(),
-        spotifyAnim(),
-        mailNotificationAnim(),
-        plasmaBattery(),
-        equalizerWave(),
-        liveClockPreview(),
-        pomodoroPreview(),
-        navigationPreview(),
-        starfieldNight(),
-        owogPulse(),
-        heartBeat(),
-        radarSweep(),
-        matrixRain(),
-        cyberCat(),
-        gameInvader(),
-        cameraShutter(),
-        miniGreetingText(),
-    )
+    private val cachedAll: List<GlyphAnimation> by lazy {
+        listOf(
+            awakeEyes(),
+            sleepingEyes(),
+            phoneCallPerson(),
+            typingAnimation(),
+            downloadingPreview(),
+            instagramAnim(),
+            whatsappAnim(),
+            telegramAnim(),
+            moneyBanksAnim(),
+            youtubeAnim(),
+            spotifyAnim(),
+            mailNotificationAnim(),
+            plasmaBattery(),
+            equalizerWave(),
+            liveClockPreview(),
+            pomodoroPreview(),
+            navigationPreview(),
+            starfieldNight(),
+            owogPulse(),
+            heartBeat(),
+            radarSweep(),
+            matrixRain(),
+            cyberCat(),
+            gameInvader(),
+            cameraShutter(),
+            miniGreetingText(),
+        )
+    }
 
-    fun defaultRules(): List<GlyphRule> = listOf(
+    fun all(): List<GlyphAnimation> = cachedAll
+
+    fun defaultAnimationIdFor(trigger: GlyphTrigger): String = when (trigger) {
+        GlyphTrigger.IN_CALL -> ID_PHONE_CALL
+        GlyphTrigger.APP_NOTIFICATION -> ID_HEARTBEAT
+        GlyphTrigger.TIMER_ACTIVE -> ID_POMODORO
+        GlyphTrigger.ANY_NOTIFICATION -> ID_HEARTBEAT
+        GlyphTrigger.NAVIGATION -> ID_NAVIGATION
+        GlyphTrigger.DOWNLOADING -> ID_DOWNLOADING
+        GlyphTrigger.TYPING -> ID_TYPING
+        GlyphTrigger.MUSIC_PLAYING -> ID_EQUALIZER
+        GlyphTrigger.APP_FOREGROUND -> ID_AWAKE_EYES
+        GlyphTrigger.CHARGING -> ID_PLASMA_BATTERY
+        GlyphTrigger.DND_NIGHT -> ID_STARFIELD
+        GlyphTrigger.SCREEN_OFF_AOD -> ID_SLEEPING_EYES
+        GlyphTrigger.SCREEN_ON -> ID_AWAKE_EYES
+    }
+
+    fun defaultRules(
+        includeRegionalTurkishBanks: Boolean = Locale.getDefault().language.equals("tr", ignoreCase = true),
+    ): List<GlyphRule> = buildList {
         // System state rules
-        GlyphRule("rule_state_in_call", GlyphTrigger.IN_CALL, animationId = ID_PHONE_CALL),
-        GlyphRule("rule_state_timer", GlyphTrigger.TIMER_ACTIVE, animationId = ID_POMODORO),
-        GlyphRule("rule_state_any_notification", GlyphTrigger.ANY_NOTIFICATION, animationId = ID_HEARTBEAT, enabled = false),
-        GlyphRule("rule_state_navigation", GlyphTrigger.NAVIGATION, animationId = ID_NAVIGATION),
-        GlyphRule("rule_state_downloading", GlyphTrigger.DOWNLOADING, animationId = ID_DOWNLOADING),
-        GlyphRule("rule_state_typing", GlyphTrigger.TYPING, animationId = ID_TYPING),
-        GlyphRule("rule_state_charging", GlyphTrigger.CHARGING, animationId = ID_PLASMA_BATTERY),
-        GlyphRule("rule_state_music", GlyphTrigger.MUSIC_PLAYING, animationId = ID_EQUALIZER),
-        GlyphRule("rule_state_dnd", GlyphTrigger.DND_NIGHT, animationId = ID_STARFIELD),
-        GlyphRule("rule_state_screen_off", GlyphTrigger.SCREEN_OFF_AOD, animationId = ID_SLEEPING_EYES),
-        GlyphRule("rule_state_screen_on", GlyphTrigger.SCREEN_ON, animationId = ID_AWAKE_EYES),
+        add(GlyphRule("rule_state_in_call", GlyphTrigger.IN_CALL, animationId = ID_PHONE_CALL))
+        add(GlyphRule("rule_state_timer", GlyphTrigger.TIMER_ACTIVE, animationId = ID_POMODORO))
+        add(GlyphRule("rule_state_any_notification", GlyphTrigger.ANY_NOTIFICATION, animationId = ID_HEARTBEAT, enabled = false))
+        add(GlyphRule("rule_state_navigation", GlyphTrigger.NAVIGATION, animationId = ID_NAVIGATION))
+        add(GlyphRule("rule_state_downloading", GlyphTrigger.DOWNLOADING, animationId = ID_DOWNLOADING))
+        add(GlyphRule("rule_state_charging", GlyphTrigger.CHARGING, animationId = ID_PLASMA_BATTERY))
+        add(GlyphRule("rule_state_music", GlyphTrigger.MUSIC_PLAYING, animationId = ID_EQUALIZER))
+        add(GlyphRule("rule_state_dnd", GlyphTrigger.DND_NIGHT, animationId = ID_STARFIELD))
+        add(GlyphRule("rule_state_screen_off", GlyphTrigger.SCREEN_OFF_AOD, animationId = ID_SLEEPING_EYES))
+        add(GlyphRule("rule_state_screen_on", GlyphTrigger.SCREEN_ON, animationId = ID_AWAKE_EYES))
 
-        // Foreground app rules
-        GlyphRule("rule_app_fg_instagram", GlyphTrigger.APP_FOREGROUND, "com.instagram.android", "Instagram", ID_INSTAGRAM),
-        GlyphRule("rule_app_fg_whatsapp", GlyphTrigger.APP_FOREGROUND, "com.whatsapp", "WhatsApp", ID_WHATSAPP),
-        GlyphRule("rule_app_fg_telegram", GlyphTrigger.APP_FOREGROUND, "org.telegram.messenger", "Telegram", ID_TELEGRAM),
-        GlyphRule("rule_app_fg_yt_revanced", GlyphTrigger.APP_FOREGROUND, "app.revanced.android.youtube", "YouTube", ID_YOUTUBE),
-        GlyphRule("rule_app_fg_yt_stock", GlyphTrigger.APP_FOREGROUND, "com.google.android.youtube", "YouTube", ID_YOUTUBE),
-        GlyphRule("rule_app_fg_spotify", GlyphTrigger.APP_FOREGROUND, "com.spotify.music", "Spotify", ID_SPOTIFY),
+        // Global foreground app rules
+        add(GlyphRule("rule_app_fg_instagram", GlyphTrigger.APP_FOREGROUND, "com.instagram.android", "Instagram", ID_INSTAGRAM))
+        add(GlyphRule("rule_app_fg_whatsapp", GlyphTrigger.APP_FOREGROUND, "com.whatsapp", "WhatsApp", ID_WHATSAPP))
+        add(GlyphRule("rule_app_fg_telegram", GlyphTrigger.APP_FOREGROUND, "org.telegram.messenger", "Telegram", ID_TELEGRAM))
+        add(GlyphRule("rule_app_fg_yt_stock", GlyphTrigger.APP_FOREGROUND, "com.google.android.youtube", "YouTube", ID_YOUTUBE))
+        add(GlyphRule("rule_app_fg_spotify", GlyphTrigger.APP_FOREGROUND, "com.spotify.music", "Spotify", ID_SPOTIFY))
 
-        // Banking & finance apps -> spinning coin animation
-        GlyphRule("rule_app_fg_akbank", GlyphTrigger.APP_FOREGROUND, "com.akbank.android.apps.akbank_direkt", "Akbank", ID_MONEY),
-        GlyphRule("rule_app_fg_iscep", GlyphTrigger.APP_FOREGROUND, "com.pozitron.iscep", "İşCep", ID_MONEY),
-        GlyphRule("rule_app_fg_ziraat", GlyphTrigger.APP_FOREGROUND, "com.ziraat.ziraatmobil", "Ziraat Mobil", ID_MONEY),
-        GlyphRule("rule_app_fg_kuveyt", GlyphTrigger.APP_FOREGROUND, "com.kuveytturk.mobil", "Kuveyt Türk", ID_MONEY),
-        GlyphRule("rule_app_fg_halkbank", GlyphTrigger.APP_FOREGROUND, "com.tmobtech.halkbank", "Halkbank", ID_MONEY),
-        GlyphRule("rule_app_fg_papara", GlyphTrigger.APP_FOREGROUND, "com.mobillium.papara", "Papara", ID_MONEY),
-        GlyphRule("rule_app_fg_bybit", GlyphTrigger.APP_FOREGROUND, "com.bybit.app", "Bybit", ID_MONEY),
-        GlyphRule("rule_app_fg_garanti", GlyphTrigger.APP_FOREGROUND, "com.garanti.cepsubesi", "Garanti BBVA", ID_MONEY),
-        GlyphRule("rule_app_fg_yapikredi", GlyphTrigger.APP_FOREGROUND, "com.ykb.android", "Yapı Kredi", ID_MONEY),
+        // Regional Turkish banking apps (only pre-seeded on Turkish locale)
+        if (includeRegionalTurkishBanks) {
+            add(GlyphRule("rule_app_fg_akbank", GlyphTrigger.APP_FOREGROUND, "com.akbank.android.apps.akbank_direkt", "Akbank", ID_MONEY))
+            add(GlyphRule("rule_app_fg_iscep", GlyphTrigger.APP_FOREGROUND, "com.pozitron.iscep", "İşCep", ID_MONEY))
+            add(GlyphRule("rule_app_fg_ziraat", GlyphTrigger.APP_FOREGROUND, "com.ziraat.ziraatmobil", "Ziraat Mobil", ID_MONEY))
+            add(GlyphRule("rule_app_fg_kuveyt", GlyphTrigger.APP_FOREGROUND, "com.kuveytturk.mobil", "Kuveyt Türk", ID_MONEY))
+            add(GlyphRule("rule_app_fg_halkbank", GlyphTrigger.APP_FOREGROUND, "com.tmobtech.halkbank", "Halkbank", ID_MONEY))
+            add(GlyphRule("rule_app_fg_papara", GlyphTrigger.APP_FOREGROUND, "com.mobillium.papara", "Papara", ID_MONEY))
+            add(GlyphRule("rule_app_fg_garanti", GlyphTrigger.APP_FOREGROUND, "com.garanti.cepsubesi", "Garanti BBVA", ID_MONEY))
+            add(GlyphRule("rule_app_fg_yapikredi", GlyphTrigger.APP_FOREGROUND, "com.ykb.android", "Yapı Kredi", ID_MONEY))
+        }
 
-        // 5-second Notification rules
-        GlyphRule("rule_app_notif_whatsapp", GlyphTrigger.APP_NOTIFICATION, "com.whatsapp", "WhatsApp", ID_WHATSAPP),
-        GlyphRule("rule_app_notif_instagram", GlyphTrigger.APP_NOTIFICATION, "com.instagram.android", "Instagram", ID_INSTAGRAM),
-        GlyphRule("rule_app_notif_telegram", GlyphTrigger.APP_NOTIFICATION, "org.telegram.messenger", "Telegram", ID_TELEGRAM),
-        GlyphRule("rule_app_notif_protonmail", GlyphTrigger.APP_NOTIFICATION, "ch.protonmail.android", "Proton Mail", ID_MAIL),
-        GlyphRule("rule_app_notif_gmail", GlyphTrigger.APP_NOTIFICATION, "com.google.android.gm", "Gmail", ID_MAIL),
-        GlyphRule("rule_app_notif_outlook", GlyphTrigger.APP_NOTIFICATION, "com.microsoft.office.outlook", "Outlook", ID_MAIL),
-    )
+        // Notification rules
+        add(GlyphRule("rule_app_notif_whatsapp", GlyphTrigger.APP_NOTIFICATION, "com.whatsapp", "WhatsApp", ID_WHATSAPP))
+        add(GlyphRule("rule_app_notif_instagram", GlyphTrigger.APP_NOTIFICATION, "com.instagram.android", "Instagram", ID_INSTAGRAM))
+        add(GlyphRule("rule_app_notif_telegram", GlyphTrigger.APP_NOTIFICATION, "org.telegram.messenger", "Telegram", ID_TELEGRAM))
+        add(GlyphRule("rule_app_notif_protonmail", GlyphTrigger.APP_NOTIFICATION, "ch.protonmail.android", "Proton Mail", ID_MAIL))
+        add(GlyphRule("rule_app_notif_gmail", GlyphTrigger.APP_NOTIFICATION, "com.google.android.gm", "Gmail", ID_MAIL))
+        add(GlyphRule("rule_app_notif_outlook", GlyphTrigger.APP_NOTIFICATION, "com.microsoft.office.outlook", "Outlook", ID_MAIL))
+    }
 
     /**
      * Awake, expressive eyes looking around (center -> left -> right -> up -> blink -> happy)

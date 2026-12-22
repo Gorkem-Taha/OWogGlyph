@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
+import android.text.format.DateFormat
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -94,6 +95,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -133,6 +135,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
 import java.util.UUID
 
 private enum class MainTab(@StringRes val labelRes: Int) {
@@ -142,11 +145,46 @@ private enum class MainTab(@StringRes val labelRes: Int) {
     GALLERY(R.string.tab_gallery),
 }
 
+private class EditorSessionState(defaultName: String) {
+    var animId by mutableStateOf("custom_${UUID.randomUUID().toString().take(8)}")
+    var name by mutableStateOf(defaultName)
+    var frames by mutableStateOf(listOf(GlyphFrame(MatrixGeometry.emptyPixels(), 200)))
+    var selectedFrameIdx by mutableIntStateOf(0)
+    val history = EditorHistory(frames)
+    var historyVersion by mutableIntStateOf(0)
+
+    fun loadAnimation(context: Context, anim: GlyphAnimation) {
+        val loadedFrames = anim.frames.ifEmpty { listOf(GlyphFrame(MatrixGeometry.emptyPixels(), 200)) }
+        animId = if (!anim.builtIn) anim.id else "custom_${UUID.randomUUID().toString().take(8)}"
+        name = if (anim.builtIn) {
+            context.getString(R.string.editor_copy_suffix, anim.localizedName(context))
+        } else {
+            anim.name
+        }
+        frames = loadedFrames
+        selectedFrameIdx = 0
+        history.reset(loadedFrames)
+        historyVersion++
+    }
+
+    fun resetBlank(defaultName: String) {
+        val blank = listOf(GlyphFrame(MatrixGeometry.emptyPixels(), 200))
+        animId = "custom_${UUID.randomUUID().toString().take(8)}"
+        name = defaultName
+        frames = blank
+        selectedFrameIdx = 0
+        history.reset(blank)
+        historyVersion++
+    }
+}
+
 @Composable
 fun OwogGlyphApp() {
+    val context = LocalContext.current
     val appState by GlyphRepository.state.collectAsState()
     var activeTab by remember { mutableStateOf(MainTab.STATES) }
-    var editingAnimation by remember { mutableStateOf<GlyphAnimation?>(null) }
+    val defaultEditorName = stringResource(R.string.editor_default_name)
+    val editorSession = remember { EditorSessionState(defaultEditorName) }
     var forceShowOnboarding by remember { mutableStateOf(false) }
 
     if (!appState.data.onboardingCompleted || forceShowOnboarding) {
@@ -204,17 +242,17 @@ fun OwogGlyphApp() {
                 )
                 MainTab.APPS -> AppRulesScreen(appState = appState)
                 MainTab.EDITOR -> EditorScreen(
-                    initialAnimation = editingAnimation,
+                    session = editorSession,
                     masterBrightness = appState.data.masterBrightnessPercent,
                     onSaved = {
-                        editingAnimation = null
+                        editorSession.resetBlank(defaultEditorName)
                         activeTab = MainTab.GALLERY
                     },
                 )
                 MainTab.GALLERY -> GalleryScreen(
                     appState = appState,
                     onEditAnimation = { anim ->
-                        editingAnimation = anim
+                        editorSession.loadAnimation(context, anim)
                         activeTab = MainTab.EDITOR
                     },
                 )
@@ -232,6 +270,7 @@ private fun StatesScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     var pickerTrigger by remember { mutableStateOf<GlyphTrigger?>(null) }
     var permRefreshTick by remember { mutableIntStateOf(0) }
+    var pendingDisclosure by remember { mutableStateOf<PermissionDisclosureType?>(null) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -256,13 +295,16 @@ private fun StatesScreen(
     val postNotifLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { _ ->
-        LiveGlyphMonitorService.start(context)
+        if (!LiveGlyphMonitorService.start(context)) {
+            Toast.makeText(context, context.getString(R.string.toast_live_service_failed), Toast.LENGTH_LONG).show()
+        }
     }
 
     val liveRunning by GlyphRuntimeCoordinator.liveServiceRunning.collectAsState()
     val toyBound by GlyphRuntimeCoordinator.toyServiceBound.collectAsState()
     val liveStatus by GlyphRuntimeCoordinator.liveStatus.collectAsState()
     val activeTimer by GlyphRuntimeCoordinator.activeTimer.collectAsState()
+    val hardwareSupported by GlyphRuntimeCoordinator.hardwareSupported.collectAsState()
     var timerUiTick by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(activeTimer) {
@@ -277,7 +319,6 @@ private fun StatesScreen(
 
     val hasUsage = remember(appState, permRefreshTick) { hasUsageStatsPermission(context) }
     val hasNotif = remember(appState, permRefreshTick) { hasNotificationListenerPermission(context) }
-    val hasTyping = remember(appState, permRefreshTick) { hasTypingAccessibilityPermission(context) }
     val hasAudio = remember(appState, permRefreshTick) { hasRecordAudioPermission(context) }
 
     val youtubeWavePreview = remember {
@@ -302,7 +343,6 @@ private fun StatesScreen(
             GlyphTrigger.ANY_NOTIFICATION,
             GlyphTrigger.NAVIGATION,
             GlyphTrigger.DOWNLOADING,
-            GlyphTrigger.TYPING,
             GlyphTrigger.MUSIC_PLAYING,
             GlyphTrigger.CHARGING,
             GlyphTrigger.DND_NIGHT,
@@ -371,6 +411,35 @@ private fun StatesScreen(
                     animation = previewAnim,
                     modifier = Modifier.size(64.dp),
                 )
+            }
+        }
+
+        if (!hardwareSupported) {
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = NothingColors.SurfaceAlt),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.preview_mode_banner_title),
+                            color = NothingColors.Red,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = stringResource(R.string.preview_mode_banner_body),
+                            color = NothingColors.TextMuted,
+                            fontSize = 11.sp,
+                        )
+                    }
+                }
             }
         }
 
@@ -502,7 +571,13 @@ private fun StatesScreen(
                                         Manifest.permission.POST_NOTIFICATIONS,
                                     ) == PackageManager.PERMISSION_GRANTED
                                     if (hasPostNotif) {
-                                        LiveGlyphMonitorService.start(context)
+                                        if (!LiveGlyphMonitorService.start(context)) {
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(R.string.toast_live_service_failed),
+                                                Toast.LENGTH_LONG,
+                                            ).show()
+                                        }
                                     } else {
                                         postNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                     }
@@ -605,7 +680,7 @@ private fun StatesScreen(
                                 if (rem <= 0) {
                                     stringResource(R.string.pomodoro_finished_status)
                                 } else {
-                                    val formatted = "%02d:%02d".format(rem / 60, rem % 60)
+                                    val formatted = String.format(Locale.US, "%02d:%02d", rem / 60, rem % 60)
                                     stringResource(R.string.pomodoro_running_status, formatted)
                                 }
                             } else {
@@ -753,7 +828,7 @@ private fun StatesScreen(
                                         },
                                         schedule.startHour,
                                         schedule.startMinute,
-                                        true,
+                                        DateFormat.is24HourFormat(context),
                                     ).show()
                                 },
                                 modifier = Modifier.weight(1f),
@@ -776,7 +851,7 @@ private fun StatesScreen(
                                         },
                                         schedule.endHour,
                                         schedule.endMinute,
-                                        true,
+                                        DateFormat.is24HourFormat(context),
                                     ).show()
                                 },
                                 modifier = Modifier.weight(1f),
@@ -861,9 +936,10 @@ private fun StatesScreen(
                         FilterChip(
                             selected = appState.data.audioWaveMode == AudioWaveMode.AUTO_SYNC,
                             onClick = {
-                                GlyphRepository.setAudioWaveMode(AudioWaveMode.AUTO_SYNC)
-                                if (!hasAudio) {
-                                    recordAudioLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                if (hasAudio) {
+                                    GlyphRepository.setAudioWaveMode(AudioWaveMode.AUTO_SYNC)
+                                } else {
+                                    pendingDisclosure = PermissionDisclosureType.RECORD_AUDIO
                                 }
                             },
                             label = { Text(stringResource(R.string.audio_mode_sync), fontSize = 11.sp) },
@@ -950,8 +1026,10 @@ private fun StatesScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = {
-                                runCatching {
-                                    context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                                if (hasUsage) {
+                                    runCatching { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+                                } else {
+                                    pendingDisclosure = PermissionDisclosureType.USAGE_ACCESS
                                 }
                             },
                             modifier = Modifier.weight(1f),
@@ -964,8 +1042,10 @@ private fun StatesScreen(
                         }
                         OutlinedButton(
                             onClick = {
-                                runCatching {
-                                    context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                                if (hasNotif) {
+                                    runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+                                } else {
+                                    pendingDisclosure = PermissionDisclosureType.NOTIFICATION_LISTENER
                                 }
                             },
                             modifier = Modifier.weight(1f),
@@ -977,33 +1057,21 @@ private fun StatesScreen(
                             )
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(
-                                if (hasTyping) stringResource(R.string.perm_typing_on) else stringResource(R.string.perm_typing_off),
-                                fontSize = 11.sp,
-                                color = if (hasTyping) Color(0xFF4ADE80) else NothingColors.TextPrimary,
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                recordAudioLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                            },
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(
-                                if (hasAudio) stringResource(R.string.perm_audio_on) else stringResource(R.string.perm_audio_off),
-                                fontSize = 11.sp,
-                                color = if (hasAudio) Color(0xFF4ADE80) else NothingColors.TextPrimary,
-                            )
-                        }
+                    OutlinedButton(
+                        onClick = {
+                            if (hasAudio) {
+                                GlyphRepository.setAudioWaveMode(AudioWaveMode.AUTO_SYNC)
+                            } else {
+                                pendingDisclosure = PermissionDisclosureType.RECORD_AUDIO
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            if (hasAudio) stringResource(R.string.perm_audio_on) else stringResource(R.string.perm_audio_off),
+                            fontSize = 11.sp,
+                            color = if (hasAudio) Color(0xFF4ADE80) else NothingColors.TextPrimary,
+                        )
                     }
                 }
             }
@@ -1121,6 +1189,61 @@ private fun StatesScreen(
                 }
             }
         }
+
+        // About & Privacy card
+        item {
+            val versionName = remember {
+                runCatching {
+                    context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+                }.getOrDefault("")
+            }
+            Card(
+                colors = CardDefaults.cardColors(containerColor = NothingColors.Surface),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            stringResource(R.string.about_card_title),
+                            color = NothingColors.TextPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
+                        )
+                        if (versionName.isNotBlank()) {
+                            Text(
+                                stringResource(R.string.about_version_label, versionName),
+                                color = NothingColors.TextMuted,
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                        }
+                    }
+                    Text(
+                        stringResource(R.string.about_unofficial_note),
+                        color = NothingColors.TextMuted,
+                        fontSize = 11.sp,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { openExternalUrl(context, PRIVACY_POLICY_URL) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(stringResource(R.string.about_privacy_btn), fontSize = 11.sp, color = NothingColors.TextPrimary)
+                        }
+                        OutlinedButton(
+                            onClick = { openExternalUrl(context, GITHUB_REPO_URL) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(stringResource(R.string.about_source_btn), fontSize = 11.sp, color = NothingColors.TextPrimary)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     pickerTrigger?.let { trig ->
@@ -1131,6 +1254,24 @@ private fun StatesScreen(
             onSelected = { anim ->
                 GlyphRepository.upsertStateRule(trig, anim.id, enabled = true)
                 pickerTrigger = null
+            },
+        )
+    }
+
+    pendingDisclosure?.let { type ->
+        PermissionDisclosureDialog(
+            type = type,
+            onDismiss = { pendingDisclosure = null },
+            onConfirm = {
+                pendingDisclosure = null
+                when (type) {
+                    PermissionDisclosureType.USAGE_ACCESS ->
+                        runCatching { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+                    PermissionDisclosureType.NOTIFICATION_LISTENER ->
+                        runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+                    PermissionDisclosureType.RECORD_AUDIO ->
+                        recordAudioLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
             },
         )
     }
@@ -1328,7 +1469,7 @@ private fun AppRulesScreen(appState: GlyphAppState) {
             onSelected = { anim ->
                 GlyphRepository.upsertAppRule(selectedTrigger, pkg, label, anim.id, enabled = true)
                 pickingApp = null
-                Toast.makeText(context, "$label → ${anim.name}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "$label → ${anim.localizedName(context)}", Toast.LENGTH_SHORT).show()
             },
         )
     }
@@ -1336,42 +1477,21 @@ private fun AppRulesScreen(appState: GlyphAppState) {
 
 @Composable
 private fun EditorScreen(
-    initialAnimation: GlyphAnimation?,
+    session: EditorSessionState,
     masterBrightness: Int,
     onSaved: () -> Unit,
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val defaultName = stringResource(R.string.editor_default_name)
-    val initialLocalizedName = initialAnimation?.localizedName()
 
-    var animId by remember(initialAnimation?.id) {
-        mutableStateOf(
-            if (initialAnimation != null && !initialAnimation.builtIn) initialAnimation.id
-            else "custom_${UUID.randomUUID().toString().take(8)}",
-        )
-    }
-    var name by remember(initialAnimation?.id) {
-        mutableStateOf(
-            when {
-                initialAnimation == null -> defaultName
-                initialAnimation.builtIn -> context.getString(
-                    R.string.editor_copy_suffix,
-                    initialLocalizedName ?: initialAnimation.name,
-                )
-                else -> initialAnimation.name
-            },
-        )
-    }
-    val initialFrames = remember(initialAnimation?.id) {
-        initialAnimation?.frames?.ifEmpty { null }
-            ?: listOf(GlyphFrame(MatrixGeometry.emptyPixels(), 200))
-    }
-    val history = remember(initialAnimation?.id) { EditorHistory(initialFrames) }
-    var frames by remember(initialAnimation?.id) { mutableStateOf(initialFrames) }
-    var historyVersion by remember(initialAnimation?.id) { mutableIntStateOf(0) }
+    val animId = session.animId
+    val name = session.name
+    val frames = session.frames
+    val history = session.history
+    val historyVersion = session.historyVersion
+    val selectedFrameIdx = session.selectedFrameIdx
 
-    var selectedFrameIdx by remember(initialAnimation?.id) { mutableIntStateOf(0) }
     var brushBrightness by remember { mutableIntStateOf(255) }
     var activeTool by remember { mutableStateOf(EditorTool.BRUSH) }
     var onionSkinEnabled by remember { mutableStateOf(false) }
@@ -1395,18 +1515,19 @@ private fun EditorScreen(
 
     fun commitFrames(nextFrames: List<GlyphFrame>, nextIdx: Int = safeIdx) {
         history.push(nextFrames)
-        frames = nextFrames
-        selectedFrameIdx = nextIdx.coerceIn(0, (nextFrames.size - 1).coerceAtLeast(0))
-        historyVersion++
+        session.frames = nextFrames
+        session.selectedFrameIdx = nextIdx.coerceIn(0, (nextFrames.size - 1).coerceAtLeast(0))
+        session.historyVersion++
         if (liveOnHardware) {
-            previewBridge.renderFrame(nextFrames[selectedFrameIdx], masterBrightness)
+            previewBridge.renderFrame(nextFrames[session.selectedFrameIdx], masterBrightness)
         }
     }
 
     fun commitSingleFrame(nextFrame: GlyphFrame) {
-        val updated = frames.toMutableList()
-        updated[safeIdx] = nextFrame
-        commitFrames(updated, safeIdx)
+        val updated = session.frames.toMutableList()
+        val idx = session.selectedFrameIdx.coerceIn(0, (updated.size - 1).coerceAtLeast(0))
+        updated[idx] = nextFrame
+        commitFrames(updated, idx)
     }
 
     DisposableEffect(liveOnHardware) {
@@ -1469,10 +1590,10 @@ private fun EditorScreen(
                 IconButton(
                     onClick = {
                         history.undo()?.let { restored ->
-                            frames = restored
-                            selectedFrameIdx = selectedFrameIdx.coerceIn(0, (restored.size - 1).coerceAtLeast(0))
-                            historyVersion++
-                            if (liveOnHardware) previewBridge.renderFrame(restored[selectedFrameIdx], masterBrightness)
+                            session.frames = restored
+                            session.selectedFrameIdx = session.selectedFrameIdx.coerceIn(0, (restored.size - 1).coerceAtLeast(0))
+                            session.historyVersion++
+                            if (liveOnHardware) previewBridge.renderFrame(restored[session.selectedFrameIdx], masterBrightness)
                         }
                     },
                     enabled = canUndo,
@@ -1487,10 +1608,10 @@ private fun EditorScreen(
                 IconButton(
                     onClick = {
                         history.redo()?.let { restored ->
-                            frames = restored
-                            selectedFrameIdx = selectedFrameIdx.coerceIn(0, (restored.size - 1).coerceAtLeast(0))
-                            historyVersion++
-                            if (liveOnHardware) previewBridge.renderFrame(restored[selectedFrameIdx], masterBrightness)
+                            session.frames = restored
+                            session.selectedFrameIdx = session.selectedFrameIdx.coerceIn(0, (restored.size - 1).coerceAtLeast(0))
+                            session.historyVersion++
+                            if (liveOnHardware) previewBridge.renderFrame(restored[session.selectedFrameIdx], masterBrightness)
                         }
                     },
                     enabled = canRedo,
@@ -1522,7 +1643,7 @@ private fun EditorScreen(
                         val saved = GlyphAnimation(
                             id = animId,
                             name = name.ifBlank { defaultName },
-                            description = context.getString(R.string.editor_saved_desc, frames.size),
+                            description = context.resources.getQuantityString(R.plurals.editor_saved_desc, frames.size, frames.size),
                             frames = frames,
                             builtIn = false,
                         )
@@ -1544,13 +1665,29 @@ private fun EditorScreen(
             }
         }
 
-        OutlinedTextField(
-            value = name,
-            onValueChange = { name = it },
-            label = { Text(stringResource(R.string.editor_anim_name)) },
-            singleLine = true,
+        Row(
             modifier = Modifier.fillMaxWidth(),
-        )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { session.name = it },
+                label = { Text(stringResource(R.string.editor_anim_name)) },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedButton(
+                onClick = {
+                    isPlaying = false
+                    session.resetBlank(defaultName)
+                    if (liveOnHardware) previewBridge.renderFrame(session.frames.first(), masterBrightness)
+                },
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 14.dp),
+            ) {
+                Text(stringResource(R.string.editor_new_canvas), fontSize = 12.sp, color = NothingColors.TextPrimary)
+            }
+        }
 
         Box(
             modifier = Modifier.fillMaxWidth(),
@@ -1561,6 +1698,9 @@ private fun EditorScreen(
                     animation = GlyphAnimation(id = animId, name = name, frames = frames),
                     modifier = Modifier.size(285.dp),
                     playing = true,
+                    onFrameChanged = { f ->
+                        if (liveOnHardware) previewBridge.renderFrame(f, masterBrightness)
+                    },
                 )
             } else {
                 GlyphMatrixCanvas(
@@ -1890,7 +2030,7 @@ private fun EditorScreen(
                                 )
                                 .clickable {
                                     isPlaying = false
-                                    selectedFrameIdx = idx
+                                    session.selectedFrameIdx = idx
                                     if (liveOnHardware) previewBridge.renderFrame(frame, masterBrightness)
                                 },
                         ) {
@@ -1902,9 +2042,13 @@ private fun EditorScreen(
                 Slider(
                     value = currentFrame.durationMs.toFloat(),
                     onValueChange = { ms ->
-                        val updated = frames.toMutableList()
+                        val updated = session.frames.toMutableList()
                         updated[safeIdx] = currentFrame.copy(durationMs = ms.toInt())
-                        frames = updated
+                        session.frames = updated
+                    },
+                    onValueChangeFinished = {
+                        history.push(session.frames)
+                        session.historyVersion++
                     },
                     valueRange = 60f..1500f,
                     colors = SliderDefaults.colors(
@@ -1920,7 +2064,7 @@ private fun EditorScreen(
         CompactTextGeneratorDialog(
             onDismiss = { showTextDialog = false },
             onGenerated = { generated ->
-                name = generated.name
+                session.name = generated.name
                 commitFrames(generated.frames, 0)
                 showTextDialog = false
             },
@@ -1939,7 +2083,7 @@ private fun EditorScreen(
                 }
                 Toast.makeText(
                     context,
-                    context.getString(R.string.editor_gif_imported_toast, importedFrames.size),
+                    context.resources.getQuantityString(R.plurals.editor_gif_imported_toast, importedFrames.size, importedFrames.size),
                     Toast.LENGTH_SHORT,
                 ).show()
                 pendingMediaImport = null
@@ -1973,7 +2117,7 @@ private fun MediaImportPreviewDialog(
         containerColor = NothingColors.Surface,
         title = {
             Text(
-                stringResource(R.string.import_media_title, renderedFrames.size),
+                pluralStringResource(R.plurals.import_media_title, renderedFrames.size, renderedFrames.size),
                 color = NothingColors.TextPrimary,
                 fontSize = 16.sp,
             )
@@ -2088,8 +2232,15 @@ private fun CompactTextGeneratorDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = text,
-                    onValueChange = { text = it },
+                    onValueChange = { text = it.take(PixelFont.MAX_TEXT_LENGTH) },
                     label = { Text(stringResource(R.string.text_dialog_label)) },
+                    supportingText = {
+                        Text(
+                            stringResource(R.string.text_char_limit, text.length, PixelFont.MAX_TEXT_LENGTH),
+                            color = NothingColors.TextMuted,
+                            fontSize = 11.sp,
+                        )
+                    },
                     singleLine = true,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2138,20 +2289,30 @@ private fun GalleryScreen(
     onEditAnimation: (GlyphAnimation) -> Unit,
 ) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     var showPasteImport by remember { mutableStateOf(false) }
 
     val fileImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
-            runCatching {
-                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                    ?: error(context.getString(R.string.gallery_file_read_error))
-                GlyphRepository.importAnimations(raw).onSuccess { count ->
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.gallery_import_success_toast, count),
-                        Toast.LENGTH_SHORT,
-                    ).show()
+            coroutineScope.launch {
+                val readResult = withContext(Dispatchers.IO) {
+                    runCatching { readBoundedUtf8Text(context, uri, GlyphCodec.MAX_IMPORT_CHARS) }
+                }
+                readResult.onSuccess { raw ->
+                    GlyphRepository.importAnimations(raw).onSuccess { count ->
+                        Toast.makeText(
+                            context,
+                            context.resources.getQuantityString(R.plurals.gallery_import_success_toast, count, count),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }.onFailure { err ->
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.gallery_import_invalid_toast, err.message.orEmpty()),
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
                 }.onFailure { err ->
                     Toast.makeText(
                         context,
@@ -2165,15 +2326,24 @@ private fun GalleryScreen(
 
     val backupRestoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
-            runCatching {
-                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                    ?: error(context.getString(R.string.gallery_file_read_error))
-                GlyphRepository.importFullBackupJson(raw).onSuccess { (anims, rules) ->
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.backup_restored_toast, anims, rules),
-                        Toast.LENGTH_LONG,
-                    ).show()
+            coroutineScope.launch {
+                val readResult = withContext(Dispatchers.IO) {
+                    runCatching { readBoundedUtf8Text(context, uri, GlyphCodec.MAX_IMPORT_CHARS) }
+                }
+                readResult.onSuccess { raw ->
+                    GlyphRepository.importFullBackupJson(raw).onSuccess { (anims, rules) ->
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.backup_restored_toast, anims, rules),
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }.onFailure { err ->
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.backup_invalid_toast, err.message.orEmpty()),
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
                 }.onFailure { err ->
                     Toast.makeText(
                         context,
@@ -2204,7 +2374,7 @@ private fun GalleryScreen(
                         fontFamily = FontFamily.Monospace,
                     )
                     Text(
-                        stringResource(R.string.gallery_subtitle, appState.allAnimations.size),
+                        pluralStringResource(R.plurals.gallery_subtitle, appState.allAnimations.size, appState.allAnimations.size),
                         color = NothingColors.TextMuted,
                         fontSize = 12.sp,
                     )
@@ -2231,8 +2401,12 @@ private fun GalleryScreen(
                     }
                     OutlinedButton(
                         onClick = {
-                            val json = GlyphCodec.encodeBundle(appState.allAnimations)
-                            shareJsonFile(context, "owogglyph_pack.owogglyph.json", json)
+                            coroutineScope.launch {
+                                val json = withContext(Dispatchers.Default) {
+                                    GlyphCodec.encodeBundle(appState.allAnimations)
+                                }
+                                shareJsonFileAsync(context, "owogglyph_pack.owogglyph.json", json)
+                            }
                         },
                         modifier = Modifier.weight(1f),
                     ) {
@@ -2244,8 +2418,12 @@ private fun GalleryScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = {
-                            val json = GlyphRepository.exportFullBackupJson()
-                            shareJsonFile(context, "owogglyph_backup.owogglyph.json", json)
+                            coroutineScope.launch {
+                                val json = withContext(Dispatchers.Default) {
+                                    GlyphRepository.exportFullBackupJson()
+                                }
+                                shareJsonFileAsync(context, "owogglyph_backup.owogglyph.json", json)
+                            }
                         },
                         modifier = Modifier.weight(1f),
                     ) {
@@ -2285,9 +2463,9 @@ private fun GalleryScreen(
                         Text(displayName, color = NothingColors.TextPrimary, fontWeight = FontWeight.SemiBold)
                         Text(
                             if (anim.builtIn) {
-                                stringResource(R.string.gallery_meta_builtin, displayCat, anim.frames.size)
+                                pluralStringResource(R.plurals.gallery_meta_builtin, anim.frames.size, displayCat, anim.frames.size)
                             } else {
-                                stringResource(R.string.gallery_meta_custom, displayCat, anim.frames.size)
+                                pluralStringResource(R.plurals.gallery_meta_custom, anim.frames.size, displayCat, anim.frames.size)
                             },
                             color = NothingColors.Red,
                             fontSize = 11.sp,
@@ -2312,9 +2490,13 @@ private fun GalleryScreen(
                                 )
                             }
                             IconButton(onClick = {
-                                val json = GlyphCodec.encodeAnimation(anim)
-                                val safeName = displayName.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "glyph" }
-                                shareJsonFile(context, "$safeName.owogglyph.json", json)
+                                coroutineScope.launch {
+                                    val json = withContext(Dispatchers.Default) {
+                                        GlyphCodec.encodeAnimation(anim)
+                                    }
+                                    val safeName = displayName.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "glyph" }
+                                    shareJsonFileAsync(context, "$safeName.owogglyph.json", json)
+                                }
                             }) {
                                 Icon(
                                     Icons.Default.Share,
@@ -2372,7 +2554,7 @@ private fun GalleryScreen(
                         GlyphRepository.importAnimations(raw).onSuccess { count ->
                             Toast.makeText(
                                 context,
-                                context.getString(R.string.gallery_import_success_toast, count),
+                                context.resources.getQuantityString(R.plurals.gallery_import_success_toast, count, count),
                                 Toast.LENGTH_SHORT,
                             ).show()
                             showPasteImport = false
@@ -2430,7 +2612,7 @@ private fun AnimationPickerDialog(
                                 fontWeight = FontWeight.Medium,
                             )
                             Text(
-                                stringResource(R.string.anim_frames_count, anim.localizedCategory(), anim.frames.size),
+                                pluralStringResource(R.plurals.anim_frames_count, anim.frames.size, anim.localizedCategory(), anim.frames.size),
                                 color = NothingColors.TextMuted,
                                 fontSize = 11.sp,
                             )
@@ -2444,19 +2626,31 @@ private fun AnimationPickerDialog(
     )
 }
 
-private fun shareJsonFile(context: Context, fileName: String, content: String) {
-    runCatching {
-        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val file = File(dir, fileName)
-        file.writeText(content)
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/json"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.share_subject))
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+private suspend fun shareJsonFileAsync(context: Context, fileName: String, content: String) {
+    val uriResult = withContext(Dispatchers.IO) {
+        runCatching {
+            val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+            val file = File(dir, fileName)
+            file.writeText(content)
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         }
-        context.startActivity(Intent.createChooser(shareIntent, context.getString(R.string.share_chooser)))
+    }
+    uriResult.onSuccess { uri ->
+        runCatching {
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/json"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.share_subject))
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(shareIntent, context.getString(R.string.share_chooser)))
+        }.onFailure {
+            Toast.makeText(
+                context,
+                context.getString(R.string.share_error_toast, it.message.orEmpty()),
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
     }.onFailure {
         Toast.makeText(
             context,

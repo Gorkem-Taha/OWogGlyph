@@ -1,5 +1,6 @@
 package dev.owog.glyph.service
 
+import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Context
 import android.util.Log
@@ -20,15 +21,20 @@ import java.util.IdentityHashMap
  * the shared ServiceConnection and silently froze all subsequent LED frames!
  *
  * This coordinator keeps the underlying connection alive as long as ANY bridge holds it,
- * and cleanly reconnects if the remote service ever drops.
+ * avoids invoking external callbacks while holding synchronization locks, and gracefully
+ * skips binding on non-Nothing devices (running in preview/simulator mode).
  */
 internal object SharedGlyphSession {
     private const val TAG = "OWogGlyphSession"
+    private const val NOTHING_SERVICE_PACKAGE = "com.nothing.thirdparty"
     private const val RECONNECT_COOLDOWN_MS = 1_500L
+    private const val CONNECT_TIMEOUT_MS = 4_000L
 
     private val holders: MutableSet<GlyphHardwareBridge> =
         Collections.newSetFromMap(IdentityHashMap())
 
+    // Always initialized strictly with applicationContext via GlyphMatrixManager.getInstance(appCtx)
+    @SuppressLint("StaticFieldLeak")
     @Volatile
     private var manager: GlyphMatrixManager? = null
 
@@ -39,25 +45,52 @@ internal object SharedGlyphSession {
     private var connecting = false
 
     @Volatile
+    private var connectStartedMs = 0L
+
+    @Volatile
     private var lastReconnectAttemptMs = 0L
 
-    @Synchronized
+    fun isHardwareServiceInstalled(context: Context): Boolean {
+        val available = runCatching {
+            context.applicationContext.packageManager.getPackageInfo(NOTHING_SERVICE_PACKAGE, 0)
+            true
+        }.getOrDefault(false)
+        GlyphRuntimeCoordinator.setHardwareSupported(available)
+        return available
+    }
+
     fun acquire(context: Context, holder: GlyphHardwareBridge, onConnected: (() -> Unit)?) {
         val appCtx = context.applicationContext
-        holders.add(holder)
-        if (connected && manager != null) {
-            onConnected?.invoke()
-            return
+        val hardwareInstalled = isHardwareServiceInstalled(appCtx)
+        var invokeImmediately = false
+
+        synchronized(this) {
+            holders.add(holder)
+            if (!hardwareInstalled) {
+                // Non-Nothing device (e.g. preview / emulator): allow caller loop to run in preview mode
+                invokeImmediately = true
+            } else if (connected && manager != null) {
+                invokeImmediately = true
+            } else {
+                val now = System.currentTimeMillis()
+                if (connecting && now - connectStartedMs > CONNECT_TIMEOUT_MS) {
+                    connecting = false
+                }
+                if (!connecting) {
+                    initInternal(appCtx)
+                }
+            }
         }
-        if (connecting) return
-        initInternal(appCtx)
+
+        if (invokeImmediately) {
+            onConnected?.invoke()
+        }
     }
 
     @Synchronized
     fun release(holder: GlyphHardwareBridge, mode: GlyphHardwareBridge.Mode) {
         holders.remove(holder)
         val gm = manager
-        // Only clear hardware / unbind when NO other active bridge needs the matrix
         if (holders.isEmpty()) {
             if (gm != null && connected) {
                 runCatching {
@@ -73,8 +106,6 @@ internal object SharedGlyphSession {
             manager = null
             Log.i(TAG, "Shared GlyphMatrix session released (no remaining holders)")
         } else {
-            // Another holder (e.g., LiveGlyphMonitorService after Toy AOD unbind) is still active:
-            // re-register target cleanly without tearing down its binder connection!
             if (gm != null && connected) {
                 runCatching { gm.register(resolveTargetDevice()) }
             }
@@ -84,7 +115,7 @@ internal object SharedGlyphSession {
 
     @Synchronized
     fun reclaim(context: Context) {
-        if (holders.isEmpty()) return
+        if (holders.isEmpty() || !isHardwareServiceInstalled(context)) return
         val gm = manager
         if (gm == null || !connected) {
             ensureConnected(context)
@@ -100,9 +131,12 @@ internal object SharedGlyphSession {
 
     @Synchronized
     fun ensureConnected(context: Context) {
-        if (holders.isEmpty() || connected || connecting) return
+        if (holders.isEmpty() || connected) return
+        if (!isHardwareServiceInstalled(context)) return
         val now = System.currentTimeMillis()
+        if (connecting && now - connectStartedMs <= CONNECT_TIMEOUT_MS) return
         if (now - lastReconnectAttemptMs < RECONNECT_COOLDOWN_MS) return
+        connecting = false
         lastReconnectAttemptMs = now
         runCatching { manager?.unInit() }
         manager = null
@@ -144,11 +178,13 @@ internal object SharedGlyphSession {
 
     private fun initInternal(appCtx: Context) {
         connecting = true
+        connectStartedMs = System.currentTimeMillis()
         runCatching {
             val gm = GlyphMatrixManager.getInstance(appCtx)
             manager = gm
             gm.init(object : GlyphMatrixManager.Callback {
                 override fun onServiceConnected(name: ComponentName?) {
+                    val toNotify: List<GlyphHardwareBridge>
                     synchronized(this@SharedGlyphSession) {
                         connecting = false
                         if (holders.isEmpty()) {
@@ -160,8 +196,10 @@ internal object SharedGlyphSession {
                         val ok = runCatching { gm.register(target) }.getOrDefault(false)
                         connected = true
                         Log.i(TAG, "Shared GlyphMatrix connected, target=$target, register=$ok, holders=${holders.size}")
-                        holders.toList().forEach { it.notifyConnected() }
+                        toNotify = holders.toList()
                     }
+                    // Notify outside the lock to prevent re-entrancy deadlocks
+                    toNotify.forEach { it.notifyConnected() }
                 }
 
                 override fun onServiceDisconnected(name: ComponentName?) {
@@ -257,5 +295,10 @@ class GlyphHardwareBridge(
         disposed = true
         onConnectedCallback = null
         SharedGlyphSession.release(this, mode)
+    }
+
+    companion object {
+        fun isHardwareSupported(context: Context): Boolean =
+            SharedGlyphSession.isHardwareServiceInstalled(context)
     }
 }

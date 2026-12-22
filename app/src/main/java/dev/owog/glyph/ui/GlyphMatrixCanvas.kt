@@ -192,15 +192,25 @@ fun AnimatedGlyphPreview(
     animation: GlyphAnimation,
     modifier: Modifier = Modifier,
     playing: Boolean = true,
+    onFrameChanged: ((GlyphFrame) -> Unit)? = null,
 ) {
     var frameIndex by remember(animation.id, animation.frames.size) { mutableIntStateOf(0) }
+    val latestOnFrameChanged by rememberUpdatedState(onFrameChanged)
 
     LaunchedEffect(animation.id, animation.frames, playing) {
         if (!playing || animation.frames.size <= 1) return@LaunchedEffect
         while (true) {
-            val frame = animation.frames[frameIndex % animation.frames.size]
+            val safeIdx = frameIndex.coerceIn(0, animation.frames.lastIndex)
+            val frame = animation.frames[safeIdx]
+            latestOnFrameChanged?.invoke(frame)
             delay(frame.durationMs.toLong().coerceAtLeast(60L))
-            frameIndex = (frameIndex + 1) % animation.frames.size
+            if (animation.loop) {
+                frameIndex = (safeIdx + 1) % animation.frames.size
+            } else if (safeIdx < animation.frames.lastIndex) {
+                frameIndex = safeIdx + 1
+            } else {
+                break
+            }
         }
     }
 

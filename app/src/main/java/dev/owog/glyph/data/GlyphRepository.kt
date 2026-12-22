@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
 
 @Serializable
@@ -62,6 +64,11 @@ object GlyphRepository {
 
     private val _state = MutableStateFlow(buildAppState(GlyphStoreData()))
     val state: StateFlow<GlyphAppState> = _state.asStateFlow()
+
+    private val persistExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "OWogGlyphStoreIO").apply { isDaemon = true }
+    }
+    private val pendingWrite = AtomicReference<GlyphStoreData?>(null)
 
     @Synchronized
     fun init(context: Context) {
@@ -171,10 +178,28 @@ object GlyphRepository {
         val next = transform(_state.value.data)
         _state.value = buildAppState(next)
         if (initialized) {
-            runCatching {
-                val tmp = File(storeFile.parentFile, "$STORE_FILE_NAME.tmp")
-                tmp.writeText(GlyphCodec.json.encodeToString(next))
-                tmp.renameTo(storeFile)
+            schedulePersist(next)
+        }
+    }
+
+    private fun schedulePersist(snapshot: GlyphStoreData) {
+        val hadPending = pendingWrite.getAndSet(snapshot) != null
+        if (!hadPending) {
+            persistExecutor.execute {
+                val latest = pendingWrite.getAndSet(null) ?: return@execute
+                writeSnapshotAtomically(latest)
+            }
+        }
+    }
+
+    private fun writeSnapshotAtomically(snapshot: GlyphStoreData) {
+        runCatching {
+            val encoded = GlyphCodec.json.encodeToString(snapshot)
+            val tmp = File(storeFile.parentFile, "$STORE_FILE_NAME.tmp")
+            tmp.writeText(encoded)
+            if (!tmp.renameTo(storeFile)) {
+                tmp.copyTo(storeFile, overwrite = true)
+                tmp.delete()
             }
         }
     }
@@ -234,9 +259,16 @@ object GlyphRepository {
     }
 
     fun deleteCustomAnimation(id: String) = update { current ->
+        val updatedRules = current.rules.mapNotNull { rule ->
+            when {
+                rule.animationId != id -> rule
+                rule.targetPackage != null -> null
+                else -> rule.copy(animationId = PresetAnimations.defaultAnimationIdFor(rule.trigger))
+            }
+        }
         current.copy(
             customAnimations = current.customAnimations.filterNot { it.id == id },
-            rules = current.rules.filterNot { it.animationId == id && it.targetPackage != null },
+            rules = updatedRules,
             selectedToyAnimationId = if (current.selectedToyAnimationId == id) null else current.selectedToyAnimationId,
         )
     }
@@ -244,10 +276,12 @@ object GlyphRepository {
     fun importAnimations(rawJson: String): Result<Int> {
         return GlyphCodec.decodeImport(rawJson).map { imported ->
             update { current ->
+                val builtInIds = PresetAnimations.all().map { it.id }.toSet()
                 val byId = current.customAnimations.associateBy { it.id }.toMutableMap()
-                for (anim in imported) {
-                    val safeId = if (PresetAnimations.all().any { it.id == anim.id }) {
-                        "${anim.id}_imp_${System.currentTimeMillis()}"
+                val baseTs = System.currentTimeMillis()
+                imported.forEachIndexed { idx, anim ->
+                    val safeId = if (anim.id in builtInIds) {
+                        "${anim.id}_imp_${baseTs}_$idx"
                     } else {
                         anim.id
                     }
@@ -260,14 +294,16 @@ object GlyphRepository {
     }
 
     fun upsertStateRule(trigger: GlyphTrigger, animationId: String, enabled: Boolean) = update { current ->
-        val ruleId = "rule_state_${trigger.name.lowercase()}"
+        val existing = current.rules.firstOrNull { it.trigger == trigger && it.targetPackage == null }
+        val ruleId = existing?.id ?: "rule_state_${trigger.name.lowercase()}"
+        val preservedPriority = existing?.priority ?: trigger.defaultPriority
         val nextRule = GlyphRule(
             id = ruleId,
             trigger = trigger,
             targetPackage = null,
             animationId = animationId,
             enabled = enabled,
-            priority = trigger.defaultPriority,
+            priority = preservedPriority,
         )
         val filtered = current.rules.filterNot { it.trigger == trigger && it.targetPackage == null }
         current.copy(rules = filtered + nextRule)
@@ -280,7 +316,9 @@ object GlyphRepository {
         animationId: String,
         enabled: Boolean = true,
     ) = update { current ->
-        val ruleId = "rule_app_${trigger.name.lowercase()}_$packageName"
+        val existing = current.rules.firstOrNull { it.trigger == trigger && it.targetPackage == packageName }
+        val ruleId = existing?.id ?: "rule_app_${trigger.name.lowercase()}_$packageName"
+        val preservedPriority = existing?.priority ?: trigger.defaultPriority
         val nextRule = GlyphRule(
             id = ruleId,
             trigger = trigger,
@@ -288,7 +326,7 @@ object GlyphRepository {
             targetAppLabel = appLabel,
             animationId = animationId,
             enabled = enabled,
-            priority = trigger.defaultPriority,
+            priority = preservedPriority,
         )
         val filtered = current.rules.filterNot { it.trigger == trigger && it.targetPackage == packageName }
         current.copy(rules = filtered + nextRule)

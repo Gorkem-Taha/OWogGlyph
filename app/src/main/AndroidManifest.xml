@@ -30,9 +30,11 @@
 
     <application
         android:allowBackup="true"
-        android:icon="@drawable/ic_launcher_owog"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
-        android:roundIcon="@drawable/ic_launcher_owog"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.OWogGlyph">
 
@@ -54,10 +56,11 @@
             </intent-filter>
         </activity>
 
-        <!-- Official Nothing Glyph Toy + AOD Service -->
+        <!-- Official Nothing Glyph Toy + AOD Service (bound by Nothing OS via com.nothing.glyph.TOY) -->
         <service
             android:name=".service.OwogGlyphToyService"
-            android:exported="true">
+            android:exported="true"
+            tools:ignore="ExportedService">
             <intent-filter>
                 <action android:name="com.nothing.glyph.TOY" />
             </intent-filter>
@@ -92,7 +95,7 @@
                 android:value="Drives Nothing Phone Glyph Matrix LEDs based on device states and foreground app rules" />
         </service>
 
-        <!-- Optional Rootless Notification Listener for 5s Per-App Notifications & Live Download % -->
+        <!-- Optional Rootless Notification Listener for Per-App Notifications, Media Logo & Live Download % -->
         <service
             android:name=".service.OwogNotificationListener"
             android:exported="true"
@@ -101,20 +104,6 @@
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
-        </service>
-
-        <!-- Optional typing detector (canRetrieveWindowContent=false; never reads text) -->
-        <service
-            android:name=".service.OwogTypingAccessibilityService"
-            android:exported="true"
-            android:label="@string/typing_service_label"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/typing_accessibility_config" />
         </service>
 
         <!-- Optional Auto-Start Receiver for Live Mode after reboot or app update -->

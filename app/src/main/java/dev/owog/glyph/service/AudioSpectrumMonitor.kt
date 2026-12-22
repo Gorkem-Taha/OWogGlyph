@@ -29,7 +29,7 @@ class AudioSpectrumMonitor(private val context: Context) {
     private val smoothedBands = FloatArray(AudioGlyphRenderer.BAND_COUNT)
     private var rollingPeak = 18f
     private var lastNonZeroMs = 0L
-    private var lastRetryMs = 0L
+    private var nextAllowedRetryMs = 0L
 
     fun hasPermission(): Boolean = ContextCompat.checkSelfPermission(
         context,
@@ -49,8 +49,8 @@ class AudioSpectrumMonitor(private val context: Context) {
 
         val now = System.currentTimeMillis()
         if (visualizer == null) {
-            if (now - lastRetryMs < RETRY_COOLDOWN_MS) return null
-            lastRetryMs = now
+            if (now < nextAllowedRetryMs) return null
+            nextAllowedRetryMs = now + RETRY_COOLDOWN_MS
             if (!startInternal()) return null
         }
 
@@ -106,8 +106,11 @@ class AudioSpectrumMonitor(private val context: Context) {
             lastNonZeroMs = now
         }
 
-        // If DRM/offload produces pure silence for >1.8s, signal caller to use smooth synthetic fallback
+        // If DRM/offload produces pure silence for >1.8s, release Visualizer so mic dot
+        // turns off and back off before retrying while caller uses smooth synthetic fallback
         if (now - lastNonZeroMs > SILENCE_FALLBACK_MS) {
+            stop()
+            nextAllowedRetryMs = now + SILENCE_RETRY_BACKOFF_MS
             return null
         }
 
@@ -162,5 +165,6 @@ class AudioSpectrumMonitor(private val context: Context) {
         private const val TAG = "OWogAudioSync"
         private const val RETRY_COOLDOWN_MS = 5_000L
         private const val SILENCE_FALLBACK_MS = 1_800L
+        private const val SILENCE_RETRY_BACKOFF_MS = 20_000L
     }
 }

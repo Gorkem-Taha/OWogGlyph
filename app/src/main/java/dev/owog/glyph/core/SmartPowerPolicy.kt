@@ -1,6 +1,7 @@
 package dev.owog.glyph.core
 
 import kotlinx.serialization.Serializable
+import java.util.Locale
 
 @Serializable
 enum class NightScheduleMode {
@@ -77,7 +78,7 @@ object SmartPowerPolicy {
                 suppressionReason = PowerSuppressionReason.USER_PAUSED,
             )
         }
-        if (pocketModeEnabled && isProximityNear) {
+        if (pocketModeEnabled && isProximityNear && !isFaceDown) {
             return PowerDecision(
                 allowOutput = false,
                 effectiveBrightness = 0,
@@ -117,5 +118,5 @@ object SmartPowerPolicy {
     }
 
     fun formatTime(hour: Int, minute: Int): String =
-        "%02d:%02d".format(hour.coerceIn(0, 23), minute.coerceIn(0, 59))
+        String.format(Locale.US, "%02d:%02d", hour.coerceIn(0, 23), minute.coerceIn(0, 59))
 }

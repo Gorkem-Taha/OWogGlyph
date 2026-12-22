@@ -68,20 +68,30 @@ class OwogNotificationListener : NotificationListenerService() {
             return
         }
 
-        // Ignore ongoing/silent progress-like updates for the notification popup trigger
+        // Ignore ongoing and group-summary notifications for the popup alert trigger
         val flags = posted.notification?.flags ?: 0
         val isOngoing = (flags and Notification.FLAG_ONGOING_EVENT) != 0
-        if (!isOngoing) {
+        val isGroupSummary = (flags and Notification.FLAG_GROUP_SUMMARY) != 0
+        if (!isOngoing && !isGroupSummary) {
             _lastNotification.value = RecentNotification(pkg, System.currentTimeMillis())
         }
-        recomputeActiveDownload()
-        recomputeActiveNavigation()
+        if (_activeDownload.value?.packageName == pkg) {
+            recomputeActiveDownload()
+        }
+        if (NavigationParser.isNavigationPackage(pkg) || _activeNavigation.value?.packageName == pkg) {
+            recomputeActiveNavigation()
+        }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         super.onNotificationRemoved(sbn)
-        recomputeActiveDownload()
-        recomputeActiveNavigation()
+        val pkg = sbn?.packageName
+        if (pkg == null || _activeDownload.value?.packageName == pkg) {
+            recomputeActiveDownload()
+        }
+        if (pkg == null || NavigationParser.isNavigationPackage(pkg) || _activeNavigation.value?.packageName == pkg) {
+            recomputeActiveNavigation()
+        }
     }
 
     private fun recomputeActiveNavigation() {

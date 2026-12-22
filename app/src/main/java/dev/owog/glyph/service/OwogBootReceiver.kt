@@ -19,11 +19,11 @@ class OwogBootReceiver : BroadcastReceiver() {
         GlyphRepository.init(context)
         val data = GlyphRepository.state.value.data
         if (data.liveMonitorEnabled && data.autoStartOnBoot) {
-            runCatching {
-                LiveGlyphMonitorService.start(context)
+            val started = LiveGlyphMonitorService.startFromBoot(context)
+            if (started) {
                 Log.i(TAG, "Auto-started LiveGlyphMonitorService on $action")
-            }.onFailure { err ->
-                Log.w(TAG, "Failed to auto-start LiveGlyphMonitorService on $action: ${err.message}")
+            } else {
+                Log.w(TAG, "Failed to auto-start LiveGlyphMonitorService on $action")
             }
         }
     }

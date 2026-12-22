@@ -11,6 +11,7 @@ enum class PixelFontSize(val charWidth: Int, val charHeight: Int, val spacing: I
 }
 
 object PixelFont {
+    const val MAX_TEXT_LENGTH = 40
 
     private val glyphs3x5: Map<Char, List<String>> = mapOf(
         'A' to listOf(".#.", "#.#", "###", "#.#", "#.#"),
@@ -182,7 +183,7 @@ object PixelFont {
         frameDurationMs: Int = 95,
         withSubtleBorder: Boolean = true,
     ): GlyphAnimation {
-        val clean = text.trim().ifEmpty { "OWOG" }
+        val clean = text.trim().take(MAX_TEXT_LENGTH).ifEmpty { "OWOG" }
         val textWidth = measureWidth(clean, size)
         val y = (MatrixGeometry.SIZE - size.charHeight) / 2
         val safeStaticWidth = 19

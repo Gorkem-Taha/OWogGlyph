@@ -1,6 +1,7 @@
 package dev.owog.glyph.core
 
 import kotlinx.serialization.Serializable
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -66,11 +67,11 @@ object NavigationParser {
 
             containsAny(
                 combined,
-                "straight", "continue", "head ", "proceed", "roundabout",
+                "straight", "continue", "head ", "proceed", "roundabout", "merge",
                 "düz", "duz", "devam", "ilerle", "kavşak", "kavsak",
             ) -> NavigationDirection.STRAIGHT
 
-            else -> NavigationDirection.STRAIGHT
+            else -> null
         }
     }
 
@@ -89,8 +90,8 @@ object DynamicModesRenderer {
      * encircled by a clockwise 60-second outer rim progress arc.
      */
     fun renderLiveClockFrame(hour: Int, minute: Int, second: Int): GlyphFrame {
-        val hh = "%02d".format(hour.coerceIn(0, 23))
-        val mm = "%02d".format(minute.coerceIn(0, 59))
+        val hh = String.format(Locale.US, "%02d", hour.coerceIn(0, 23))
+        val mm = String.format(Locale.US, "%02d", minute.coerceIn(0, 59))
         val sec = second.coerceIn(0, 59)
         val sweep = ((sec + 1) / 60.0) * 2.0 * PI
 

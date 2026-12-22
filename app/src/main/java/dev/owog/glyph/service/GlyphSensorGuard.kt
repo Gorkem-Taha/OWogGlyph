@@ -50,12 +50,13 @@ class GlyphSensorGuard(
             isProximityNear = false
         }
 
-        if (flipToGlyphOnly && !orientationRegistered && orientationSensor != null) {
+        val needsOrientation = pocketModeEnabled || flipToGlyphOnly
+        if (needsOrientation && !orientationRegistered && orientationSensor != null) {
             runCatching {
                 sm.registerListener(this, orientationSensor, SensorManager.SENSOR_DELAY_NORMAL)
                 orientationRegistered = true
             }
-        } else if (!flipToGlyphOnly && orientationRegistered) {
+        } else if (!needsOrientation && orientationRegistered) {
             runCatching { orientationSensor?.let { sm.unregisterListener(this, it) } }
             orientationRegistered = false
             isFaceDown = false
