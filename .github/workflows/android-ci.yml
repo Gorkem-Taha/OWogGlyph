@@ -53,7 +53,7 @@ jobs:
         run: |
           mkdir -p release-bundle
           cp app/build/outputs/apk/github/release/*.apk release-bundle/
-          cp app/build/outputs/bundle/play/release/*.aab release-bundle/
+          cp app/build/outputs/bundle/playRelease/*.aab release-bundle/
           if [ -z "${OWOG_KEYSTORE_PATH:-}" ]; then
             cp app/build/outputs/apk/github/debug/*.apk release-bundle/
           fi
