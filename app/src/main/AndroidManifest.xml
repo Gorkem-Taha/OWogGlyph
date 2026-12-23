@@ -13,6 +13,9 @@
 
     <!-- Optional rootless permission for real-time audio wave sync via Android Visualizer(0) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false" />
 
     <!-- Optional rootless permission to detect currently open app for per-app Glyph rules -->
     <uses-permission
